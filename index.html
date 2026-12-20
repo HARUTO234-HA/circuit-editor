@@ -1,0 +1,2127 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>実験レポート用 回路図エディタ</title>
+<meta name="description" content="ブラウザだけで動く、実験レポート用の回路図エディタ。JIS C 0617（IEC 60617）の記号で描いて、PNG / SVG で書き出せます。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: drafting table. Parts rail left, graph-paper sheet center, inspector right, status strip below. */
+:root{
+  --desk:#dfe5e8; --panel:#f6f8f9; --line:#c6d0d5; --paper:#fbfcfc;
+  --grid-minor:#e1ecf0; --grid-major:#c2d8e0;
+  --ink:#172025; --muted:#5a6870; --accent:#1d58bf; --accent-soft:#dde7f9; --accent-ink:#ffffff;
+  --danger:#b3261e; --ghost:#1d58bf;
+  --font-ui:"BIZ UDPGothic","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",monospace;
+  --r:6px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --desk:#0e1214; --panel:#161b1e; --line:#2a3439; --paper:#121719;
+  --grid-minor:#1a262b; --grid-major:#253a43;
+  --ink:#e2e9ed; --muted:#93a2aa; --accent:#79a5ff; --accent-soft:#1d2b45; --accent-ink:#0e1214;
+  --danger:#ff8a80; --ghost:#79a5ff; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --desk:#0e1214; --panel:#161b1e; --line:#2a3439; --paper:#121719;
+  --grid-minor:#1a262b; --grid-major:#253a43;
+  --ink:#e2e9ed; --muted:#93a2aa; --accent:#79a5ff; --accent-soft:#1d2b45; --accent-ink:#0e1214;
+  --danger:#ff8a80; --ghost:#79a5ff; color-scheme:dark}
+
+html{height:100%;box-sizing:border-box}
+*,*::before,*::after{box-sizing:border-box}
+body{height:100%;background:var(--desk);color:var(--ink);font-family:var(--font-ui);font-size:13px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{height:100%;display:grid;grid-template-columns:200px minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr) auto;gap:10px}
+
+/* top bar */
+.top{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.brand{display:flex;align-items:baseline;gap:8px;margin-right:8px;white-space:nowrap;min-width:0}
+.brand b{font-size:16px;letter-spacing:.04em}
+.brand span{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+.ver{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1px 7px;cursor:pointer;white-space:nowrap}
+.ver:hover{color:var(--accent);border-color:var(--accent)}
+.hhead h2 small{font-family:var(--font-mono);font-weight:400;font-size:11.5px;color:var(--muted);margin-left:8px}
+.grp{display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:2px}
+.btn{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:6px 9px;border-radius:4px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--accent-soft)}
+.btn:focus-visible,.part:focus-visible,.chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.btn kbd{font-family:var(--font-mono);font-size:10px;opacity:.65}
+.btn svg{width:16px;height:16px;flex:none}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);padding:7px 14px;border-radius:var(--r)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.warn{color:var(--danger)}
+.btn.warn.armed{background:var(--danger);color:var(--paper)}
+.spacer{flex:1}
+.mobile-only{display:none}
+
+/* parts rail */
+.rail{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:auto;padding:10px;min-height:0}
+.rail h3{margin:10px 2px 6px;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.08em}
+.rail h3:first-child{margin-top:0}
+.parts{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.part{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid transparent;background:transparent;border-radius:5px;padding:6px 2px 5px;cursor:pointer;color:var(--ink)}
+.part:hover{border-color:var(--line);background:var(--paper)}
+.part[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.part svg{width:64px;height:34px}
+.part span{font-size:11px}
+
+/* sheet */
+.stage{position:relative;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background-color:var(--paper);touch-action:none;min-height:0;min-width:0}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;display:block;color:var(--ink)}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--muted);pointer-events:none;padding:16px;line-height:1.7}
+.empty b{font-size:15px;color:var(--ink)}
+.empty kbd{font-family:var(--font-mono);font-size:11px;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.sb{position:absolute;z-index:2;display:flex;background:var(--panel);user-select:none;touch-action:none}
+.sb-v{top:0;right:0;bottom:14px;width:14px;flex-direction:column;border-left:1px solid var(--line)}
+.sb-h{left:0;right:14px;bottom:0;height:14px;border-top:1px solid var(--line)}
+.sb-btn{flex:none;width:14px;height:14px;border:0;padding:0;background:transparent;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.sb-btn:hover{color:var(--ink);background:var(--accent-soft)}
+.stage .sb-btn svg{position:static;width:9px;height:9px;fill:currentColor}
+.sb-track{position:relative;flex:1;min-width:0;min-height:0}
+.sb-thumb{position:absolute;background:var(--line);border-radius:6px;cursor:pointer}
+.sb-thumb:hover,.sb-thumb.drag{background:var(--muted)}
+.sb-v .sb-thumb{left:3px;right:3px}
+.sb-h .sb-thumb{top:3px;bottom:3px}
+.zoombar{position:absolute;right:24px;bottom:24px;z-index:2;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 2px 8px rgb(0 0 0 / .08);overflow:hidden}
+.zb{border:0;background:transparent;min-width:34px;height:32px;padding:0 8px;cursor:pointer;font-size:15px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
+.zb+.zb{border-left:1px solid var(--line)}
+.zb:hover{background:var(--accent-soft)}
+.zb:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.zb.zp{font-family:var(--font-mono);font-size:11.5px;min-width:56px;font-variant-numeric:tabular-nums}
+.stage .zb svg{position:static;inset:auto;width:15px;height:15px}
+.ied{position:absolute;z-index:3;margin:0;padding:1px 4px;border:1.5px solid var(--accent);border-radius:3px;background:var(--paper);color:var(--ink);
+  font-family:"BIZ UDPGothic","Hiragino Sans","Yu Gothic","Meiryo",sans-serif;line-height:1.3;white-space:pre;min-width:48px;min-height:1.3em;box-shadow:0 2px 10px rgb(0 0 0 / .15)}
+.ied:focus{outline:none}
+.ied-tip{position:absolute;z-index:3;font-size:11px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:2px 4px 2px 7px;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.ied-tip .chip{padding:1px 6px;font-size:11px}
+.stage.c-wire,.stage.c-place,.stage.c-text,.stage.c-frame,.stage.c-dot{cursor:crosshair}
+.stage.c-pan{cursor:grabbing}
+.sel{color:var(--accent)}
+.erasing{color:var(--danger);opacity:.55}
+.stage.c-erase{cursor:crosshair}
+.selbox{stroke:var(--accent);stroke-dasharray:3 3;stroke-width:1;fill:none}
+.ghost{color:var(--ghost);opacity:.55}
+.snapdot{fill:none;stroke:var(--accent);stroke-width:1.2}
+.band{fill:var(--accent);fill-opacity:.08;stroke:var(--accent);stroke-width:1}
+.band.cross{stroke-dasharray:4 3}
+.preview{color:var(--accent)}
+
+/* inspector */
+.insp{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:auto;padding:14px;min-height:0;display:flex;flex-direction:column;gap:14px}
+.insp h2,.pop h2{margin:0;font-size:14px;display:flex;align-items:baseline;gap:8px}
+.insp h2 small,.pop h2 small{font-family:var(--font-mono);font-weight:400;font-size:11px;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:5px}
+.field>label,.field>.lbl{font-size:11px;color:var(--muted);letter-spacing:.04em}
+.field input[type=text],.field input[type=number],.field textarea,.field select{width:100%;background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:6px 8px;min-width:0}
+.field textarea{resize:vertical;min-height:64px}
+.field textarea.short{min-height:0;resize:none;overflow:hidden;line-height:1.4}
+.field input:focus,.field textarea:focus,.field select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row input[type=text]{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:5px 6px;min-width:0}
+.chip{border:1px solid var(--line);background:var(--paper);border-radius:4px;padding:3px 8px;cursor:pointer;font-family:var(--font-mono)}
+.chip:hover{border-color:var(--accent)}
+.check{display:flex;align-items:center;gap:6px;cursor:pointer}
+.check input{accent-color:var(--accent)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.actions .btn{white-space:normal;min-width:0;border:1px solid var(--line);background:var(--paper);justify-content:center}
+.pvthumb svg{width:120px;height:60px;display:block}
+.note{font-size:12px;color:var(--muted);line-height:1.6;margin:0}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0;font-size:12px}
+.keys dt{font-family:var(--font-mono);font-size:11px;background:var(--paper);border:1px solid var(--line);border-radius:3px;padding:0 5px;justify-self:start}
+.keys dd{margin:0;color:var(--muted)}
+hr{border:0;border-top:1px solid var(--line);margin:0;width:100%}
+
+/* status */
+.status{grid-column:1/-1;display:flex;gap:16px;align-items:center;font-size:11.5px;color:var(--muted);min-width:0}
+.status .mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.status .hint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+/* export dialog */
+.modal{position:fixed;inset:0;background:rgb(0 0 0 / .4);display:flex;align-items:center;justify-content:center;z-index:20;
+  padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.dlg{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(860px,100%);max-height:100%;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:0}
+.dlg .pv{padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.pvbox{flex:1;min-height:220px;border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;
+  background-color:#fff;background-image:linear-gradient(45deg,#eef1f2 25%,transparent 25%,transparent 75%,#eef1f2 75%),linear-gradient(45deg,#eef1f2 25%,transparent 25%,transparent 75%,#eef1f2 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.pvbox img{max-width:100%;max-height:52vh;display:block}
+.dlg .opts{border-left:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:14px}
+.dlg h2{margin:0;font-size:15px}
+.seg{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.seg label{flex:1;text-align:center;padding:6px 4px;cursor:pointer;background:var(--paper)}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--accent);color:var(--accent-ink)}
+.seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
+.dlg .btn.full{width:100%;justify-content:center;border:1px solid var(--line);background:var(--paper)}
+.dlg .btn.full.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.meta{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+
+.hdlg{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(860px,100%);max-height:100%;display:flex;flex-direction:column;min-height:0}
+.hhead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.hhead h2{margin:0;font-size:16px}
+.hhead .btn{border:1px solid var(--line);background:var(--paper)}
+.hbody{overflow:auto;padding:16px 18px 20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 26px;line-height:1.65}
+.hbody section{min-width:0}
+.hbody .span{grid-column:1/-1}
+.hbody h3{margin:0 0 6px;font-size:13px;color:var(--accent);letter-spacing:.04em}
+.hbody p,.hbody ol,.hbody ul{margin:0;font-size:12.5px}
+.hbody ol,.hbody ul{padding-left:1.3em;display:flex;flex-direction:column;gap:3px}
+.hbody code{font-family:var(--font-mono);font-size:11.5px;background:var(--paper);border:1px solid var(--line);border-radius:3px;padding:0 3px}
+.hbody sub,.hbody sup{font-size:.72em;line-height:0}
+.hbody kbd{font-family:var(--font-mono);font-size:11px;background:var(--paper);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 4px}
+.keys.cols{grid-template-columns:repeat(3,auto 1fr)}
+.btn.help{border:1px solid var(--line);background:var(--panel);border-radius:var(--r)}
+@media (max-width:820px){.hbody{grid-template-columns:minmax(0,1fr)}.keys.cols{grid-template-columns:auto 1fr}}
+.pop{position:fixed;z-index:15;width:290px;max-width:calc(100vw - 24px);max-height:min(560px,calc(100vh - 24px));display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 32px rgb(0 0 0 / .22)}
+.pop-body{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px;min-height:0}
+.pop-foot{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+.pop-foot .btn{flex:1;justify-content:center;border:1px solid var(--line);background:var(--paper)}
+.pop-foot .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip.rich{font-family:var(--font-ui)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.rf{width:100%;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:6px 8px;min-height:2.2em;line-height:1.5;white-space:pre-wrap;word-break:break-word;cursor:text}
+.rf.tall{min-height:4.6em}
+.rf.one{padding:4px 6px;min-height:0;white-space:pre}
+.rf:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.rf:empty::before{content:attr(data-ph);color:var(--muted)}
+.rf sub,.rf sup,.ied sub,.ied sup{font-size:.7em;line-height:0}
+.chip sub,.chip sup{font-size:.7em;line-height:0}
+.pt-grid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 8px;align-items:center;font-size:11.5px;color:var(--muted)}
+.pt-grid input{width:100%;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:4px 6px;color:var(--ink)}
+.okbar .btn{width:100%;justify-content:center}
+.sheets{display:flex;align-items:flex-end;gap:2px;min-width:0;overflow-x:auto;flex:0 0 auto;max-width:60%;padding-top:2px}
+.sh{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px 5px 0 0;background:var(--panel);color:var(--muted);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;max-width:190px;flex:none}
+.sh span{overflow:hidden;text-overflow:ellipsis}
+.sh.on{background:var(--paper);color:var(--ink);border-bottom-color:var(--accent);font-weight:700}
+.sh .more{font-weight:400;padding:0 3px;border-radius:3px;font-size:13px;line-height:1}
+.sh .more:hover{background:var(--accent-soft)}
+.sh-add{height:28px;padding:0 10px;border:1px dashed var(--line);border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap;flex:none}
+.sh-add:hover,.sh:hover{color:var(--ink)}
+.sh:focus-visible,.sh-add:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.sh input{font:inherit;font-size:12px;width:9em;border:1px solid var(--accent);border-radius:3px;padding:1px 4px;background:var(--paper);color:var(--ink)}
+.menu{position:fixed;z-index:16;min-width:190px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 28px rgb(0 0 0 / .2);padding:4px;display:flex;flex-direction:column}
+.menu button{border:0;background:transparent;text-align:start;padding:8px 10px;border-radius:5px;cursor:pointer;font:inherit;font-size:13px;color:var(--ink)}
+.menu button:hover{background:var(--accent-soft)}
+.menu button.warn{color:var(--danger)}
+.menu button.warn.armed{background:var(--danger);color:var(--paper)}
+.scl{display:flex;flex-wrap:wrap;gap:4px}
+.scl-in{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.status>span{white-space:nowrap}
+.status>.hint{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.field .scl-in input[type=number],.scl-in input{width:5.5em;flex:none;background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:5px 6px}
+.scl-in .btn{border:1px solid var(--line);background:var(--paper)}
+.sdlg{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(540px,100%);max-height:100%;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
+.sdlg h2{margin:0;font-size:15px}
+.sv-opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--paper);cursor:pointer}
+.sv-opt input{margin-top:3px;accent-color:var(--accent)}
+.sv-opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.sv-opt b{display:block;font-size:13px}.sv-opt span{display:block;font-size:12px;color:var(--muted);line-height:1.55}
+.sdlg .row2{display:flex;gap:8px;justify-content:flex-end}
+.sdlg .btn{border:1px solid var(--line);background:var(--paper);padding:7px 14px}
+.sdlg .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:8px 14px;border-radius:6px;font-size:12.5px;z-index:30;max-width:calc(100% - 32px)}
+
+@media (max-width:1420px){.brand span,.top .btn kbd{display:none}.top .btn{padding:6px 8px}}
+@media (max-width:1340px){.top .long{display:none}.brand b{font-size:14px}}
+@media (max-width:820px){
+  body{padding-block:8px}
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:8px}
+  .top{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+  .brand span,.btn kbd,.status>span{display:none}
+  .sheets{max-width:100%}
+  .brand{flex:none}
+  .brand b{font-size:13px}
+  .mobile-only{display:inline-flex}
+  .rail{grid-row:3;padding:6px;overflow-x:auto;overflow-y:hidden}
+  .rail h3{display:none}
+  .rail .groups{display:flex;gap:4px}
+  .parts{display:flex;gap:2px}
+  .part{width:64px;flex:none}
+  .part svg{width:52px;height:28px}
+  .insp{position:fixed;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:55%;z-index:10;box-shadow:0 8px 30px rgb(0 0 0 / .25)}
+  .insp:not(.open){display:none}
+  .dlg{grid-template-columns:minmax(0,1fr)}
+  .dlg .opts{border-left:0;border-top:1px solid var(--line)}
+}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><b>実験レポート用 回路図エディタ</b><button class="ver" data-act="help" title="バージョン情報と使い方">v1.4</button></div>
+    <div class="grp" role="group" aria-label="ツール">
+      <button class="btn" id="t-select" data-tool="select" aria-pressed="true" title="選択・移動 (V)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 2l9 6-4 1-2 4z"/></svg>選択<kbd>V</kbd></button>
+      <button class="btn" id="t-wire" data-tool="wire" aria-pressed="false" title="配線 (W)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12h6V4h6"/><circle cx="8" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>配線<kbd>W</kbd></button>
+      <button class="btn" id="t-frame" data-tool="frame" aria-pressed="false" title="破線の枠 (B)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.2 1.6"><rect x="2" y="3" width="12" height="10"/></svg>枠<kbd>B</kbd></button>
+      <button class="btn" id="t-dot" data-tool="dot" aria-pressed="false" title="接続点（黒丸） (J)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.5 8h13M8 8v6.5"/><circle cx="8" cy="8" r="2.6" fill="currentColor" stroke="none"/></svg><span class="dl">黒丸</span><kbd>J</kbd></button>
+      <button class="btn" id="t-erase" data-tool="erase" aria-pressed="false" title="消しゴム (E)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M9.6 2.6l3.8 3.8-6.6 6.6H3.6L1.9 11.3a1 1 0 0 1 0-1.4z"/><path d="M5.6 6.6l3.8 3.8M7 13h7"/></svg>消しゴム<kbd>E</kbd></button>
+      <button class="btn" id="t-text" data-tool="text" aria-pressed="false" title="文字 (T)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3h10M8 3v10"/></svg>文字<kbd>T</kbd></button>
+    </div>
+    <div class="grp" role="group" aria-label="編集">
+      <button class="btn" data-act="rotate" title="回転 (R)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M12 1.5v3.2H8.8"/></svg><kbd>R</kbd></button>
+      <button class="btn" data-act="mirror" title="左右反転 (X)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5v13" stroke-dasharray="2 1.6"/><path d="M6 4L2 12h4zM10 4l4 8h-4z"/></svg><kbd>X</kbd></button>
+      <button class="btn" data-act="flipv" title="上下反転 (Y)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8h13" stroke-dasharray="2 1.6"/><path d="M4 6L12 2v4zM4 10l8 4v-4z"/></svg><kbd>Y</kbd></button>
+      <button class="btn" data-act="delete" title="削除 (Delete)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></svg></button>
+      <button class="btn" data-act="undo" title="元に戻す (Ctrl+Z)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3L2 6l3 3"/><path d="M2 6h7a4 4 0 0 1 0 8H6"/></svg></button>
+      <button class="btn" data-act="redo" title="やり直し (Ctrl+Y)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 0 0 0 8h3"/></svg></button>
+      <button class="btn" data-act="fit" title="全体を表示 (F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+    </div>
+    <div class="spacer"></div>
+    <div class="grp" role="group" aria-label="ファイル">
+      <button class="btn warn" data-act="new" id="btn-new" title="図面を全部消す"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></svg><span class="nl">全削除</span></button>
+      <button class="btn" data-act="open">開く</button>
+      <button class="btn" data-act="save" id="btn-save">保存</button>
+    </div>
+    <button class="btn help" data-act="help" title="使い方 (?)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.3"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.6"/><circle cx="8" cy="11.6" r=".5" fill="currentColor"/></svg><span class="long">使い方</span></button>
+    <button class="btn mobile-only" data-act="insp" id="btn-insp">設定</button>
+    <button class="btn primary" data-act="export"><span class="long">レポート用に</span>書き出す</button>
+    <input type="file" id="file" multiple hidden>
+  </header>
+
+  <aside class="rail" aria-label="部品"><div class="groups" id="palette"></div></aside>
+
+  <main class="stage" id="stage">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg>
+    <div id="ied" class="ied" hidden contenteditable="true" role="textbox" spellcheck="false" aria-label="文字を編集"></div>
+    <div id="ied-tip" class="ied-tip" hidden><span id="ied-tip-t"></span><button class="chip rich" data-rich="_" tabindex="-1">X<sub>2</sub></button><button class="chip rich" data-rich="^" tabindex="-1">X<sup>2</sup></button></div>
+    <div class="empty" id="empty" hidden>
+      <b>白紙の図面です</b>
+      <span>左の一覧から部品を選んで、図面をクリックすると置けます。<br>配線は <kbd>W</kbd>、文字は <kbd>T</kbd>。くわしくは右上の <kbd>?</kbd></span>
+    </div>
+    <div class="sb sb-v" id="sb-v" aria-hidden="true"><button class="sb-btn" data-sb="up" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M2 6.5L5 3.5L8 6.5Z"/></svg></button><div class="sb-track"><div class="sb-thumb"></div></div><button class="sb-btn" data-sb="down" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M2 3.5L5 6.5L8 3.5Z"/></svg></button></div>
+    <div class="sb sb-h" id="sb-h" aria-hidden="true"><button class="sb-btn" data-sb="left" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M6.5 2L3.5 5L6.5 8Z"/></svg></button><div class="sb-track"><div class="sb-thumb"></div></div><button class="sb-btn" data-sb="right" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M3.5 2L6.5 5L3.5 8Z"/></svg></button></div>
+    <div class="zoombar" role="group" aria-label="表示の拡大縮小">
+      <button class="zb" data-act="zoomout" title="縮小表示 (−)" aria-label="縮小表示">−</button>
+      <button class="zb zp" data-act="zoom100" title="100% に戻す" id="zb-pct">200%</button>
+      <button class="zb" data-act="zoomin" title="拡大表示 (+)" aria-label="拡大表示">＋</button>
+      <button class="zb" data-act="fit" title="全体を表示 (F)" aria-label="全体を表示"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+    </div>
+  </main>
+
+  <aside class="insp" id="insp" aria-label="プロパティ"></aside>
+
+  <footer class="status">
+    <div class="sheets" id="sheets" role="tablist" aria-label="回路"></div>
+    <span class="mono" id="st-pos">X 0  Y 0</span>
+    <span class="mono" id="st-zoom">200%</span>
+    <span class="mono" id="st-count"></span>
+    <span class="hint" id="st-hint"></span>
+  </footer>
+</div>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="ex-title">
+  <div class="dlg">
+    <div class="pv">
+      <div class="pvbox"><img id="ex-img" alt="書き出しプレビュー"></div>
+      <p class="note">保存ボタンが使えない場合は、プレビュー画像を右クリック（スマホは長押し）して「画像をコピー」「名前を付けて保存」できます。Word や PowerPoint にはそのまま貼り付けられます。</p>
+    </div>
+    <div class="opts">
+      <h2 id="ex-title">レポート用に書き出す</h2>
+      <div class="field"><span class="lbl">形式</span>
+        <div class="seg"><label><input type="radio" name="ex-fmt" value="png" checked>PNG</label><label><input type="radio" name="ex-fmt" value="svg">SVG</label></div>
+      </div>
+      <div class="field" id="ex-scale-f"><label for="ex-scale">解像度</label>
+        <select id="ex-scale"><option value="2">標準（×2）</option><option value="4" selected>高精細（×4）</option><option value="6">印刷向け（×6）</option></select>
+      </div>
+      <div class="field"><span class="lbl">背景</span>
+        <div class="seg"><label><input type="radio" name="ex-bg" value="white" checked>白</label><label><input type="radio" name="ex-bg" value="none">透明</label></div>
+      </div>
+      <div class="field"><label for="ex-name">ファイル名</label><input type="text" id="ex-name" value="回路図"></div>
+      <span class="meta" id="ex-meta"></span>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:auto">
+        <button class="btn full primary" id="ex-save">ファイルとして保存</button>
+        <button class="btn full" id="ex-copy">画像をクリップボードへコピー</button>
+        <button class="btn full" id="ex-copysvg">SVG コードをコピー</button>
+        <button class="btn full" id="ex-close">閉じる</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="hdlg">
+    <div class="hhead"><h2 id="help-title">使い方<small>v1.4（2026-12-20 更新）</small></h2><button class="btn" id="help-close">閉じる</button></div>
+    <div class="hbody">
+      <section><h3>部品を置く</h3><ol>
+        <li>左の一覧から部品をクリックします。</li>
+        <li>図面上をクリックすると置けます。続けて何個でも置けます。</li>
+        <li>置く前に <kbd>R</kbd> で90°回転、<kbd>X</kbd> で左右反転、<kbd>Y</kbd> で上下反転。右の欄で置くときの大きさも選べます。</li>
+        <li>終わったら <kbd>Esc</kbd>（または右クリック）。</li></ol></section>
+      <section><h3>配線する</h3><ol>
+        <li><kbd>W</kbd> か「配線」を押します。</li>
+        <li>始点をクリックし、曲がる所でクリックしていきます。線は自動でL字になります。</li>
+        <li>端子や別の配線に当たると自動で終わります。途中で終えるときは同じ点をもう一度クリックか <kbd>Esc</kbd>。</li></ol>
+        <p>線が3方向以上に枝分かれする所にだけ、黒丸が自動で付きます。線を重ねたり、同じ所に引き直したりしても黒丸は付きません。いらない黒丸は消しゴムでクリックするか、黒丸ツールでクリックすると消せます。自動の黒丸をまったく使わないときは「図面の設定」でオフにできます。</p></p>
+        <p>点線にしたいときは、配線をクリックで選んで、右の欄の「線の種類」で「点線」を押します。複数の配線を選んでまとめて変えることもできます。</p></section>
+      <section><h3>黒丸・白丸を置く</h3>
+        <p><kbd>J</kbd> で黒丸（接続点）、<kbd>O</kbd> で白丸（端子）。置きたい所を1回クリックするだけです。丸のツール中に <kbd>J</kbd> を押すと黒⇄白が切り替わります。同じ丸をもう一度クリックすると消えます。</p></section>
+      <section><h3>文字を書く・直す</h3><ul>
+        <li><kbd>T</kbd> か「文字」を押して、置きたい所をクリックするとその場で入力できます。</li>
+        <li>文字や部品の値（10k など）は<strong>ダブルクリック</strong>で書き直せます。説明文は <kbd>Enter</kbd> で改行、<kbd>Ctrl</kbd>+<kbd>Enter</kbd> か外をクリックで確定。部品の値は <kbd>Enter</kbd> で確定、<kbd>Shift</kbd>+<kbd>Enter</kbd> で改行。<kbd>Esc</kbd> で取り消し。</li>
+        <li>部品の値・番号・大きさ・ピン番号は、部品を選ぶと右の欄でも変えられます（右の欄では <kbd>Enter</kbd> で改行）。</li>
+        <li><strong>下付き・上付き文字</strong>：Word と同じように、文字を選んで「X<sub>2</sub> 下付き」「X<sup>2</sup> 上付き」を押すと、その文字が小さく下（上）になります。何も選ばずに押すと、続けて打つ文字が下付き（上付き）になり、もう一度押すと元に戻ります。ショートカットも Word と同じで <kbd>Ctrl</kbd>+<kbd>=</kbd> が下付き、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> が上付きです（<kbd>Ctrl</kbd>+<kbd>↓</kbd> / <kbd>↑</kbd> でも可）。V<sub>CC</sub>、h<sub>FE</sub>、10<sup>3</sup> などに使えます。</li>
+        <li>記号の中の文字（レギュレータの I・O・G、ソケットの (+)・G・(−)、カウンタの端子名やピン番号など）は、部品を選ぶと「端子の文字」で書き換えられます。レギュレータは「7812（G が下）」「7912（G が上）」ボタンで、よく使う向きにすぐ直せます。</li>
+        <li><strong>同じ部品の値をまとめて</strong>：部品を選んで「同じ種類をすべて選ぶ」を押すか、範囲選択で複数選ぶと、「値・型番をまとめて変える」で全部一度に変えられます。値や番号の表示・非表示もまとめて切り替えられます。</li>
+        <li><strong>置く前に値を決める</strong>：部品を一覧から選ぶと右の欄に「置くときの値・型番」が出ます。ここを 20k にすれば、それから置く抵抗は全部 20k になります。最後に入力した値は自動で覚えます。</li>
+        <li><strong>名前を「抵抗」などにする</strong>：置く前なら「置くときの番号・名前」に、置いたあとなら複数選んで「番号・名前をまとめて変える」に入力します。</li>
+        <li><strong>番号の振り直し</strong>：「番号を振り直す」で R1、R2…を左上から順に付け直します。</li>
+        <li>部品や文字を<strong>右クリック</strong>すると、その場に設定が開きます。「決定」で反映、「キャンセル」か <kbd>Esc</kbd> で元に戻ります。何もない所を右クリックすると図面全体の設定が開きます。</li>
+        <li>ラベルは線にかぶらない位置へ自動でずれます。ドラッグで動かすとその位置に固定、「ラベル位置を戻す」で自動に戻ります。</li></ul></section>
+      <section><h3>選ぶ・動かす</h3><ul>
+        <li>クリックで選択、ドラッグで移動。つながっている配線の端も一緒に動きます。</li>
+        <li>空いている所をドラッグで範囲選択（左→右は囲んだ物だけ、右→左は触れた物も）。<kbd>Shift</kbd>+クリックで追加選択。</li>
+        <li>表示の拡大縮小はマウスホイール、図面右下の <kbd>−</kbd> <kbd>＋</kbd> ボタン、またはキーボードの <kbd>+</kbd> <kbd>-</kbd>。％の表示を押すと 100% に戻ります。</li>
+        <li>画面の移動は、図面の右と下にあるスクロールバー、中ボタンか <kbd>Space</kbd>+ドラッグ。スマホは2本指。</li>
+        <li>図そのものを大きく・小さくしたいときは、何も選ばずに右の「図全体の大きさ」を押します（部品・線・文字がまとめて変わります）。</li></ul></section>
+      <section><h3>消しゴム</h3>
+        <p><kbd>E</kbd> か「消しゴム」を押して、消したい物をクリック。押したままなぞると続けて消せます。ラベルの文字をクリックすると文字だけ消えます。消しすぎたら <kbd>Ctrl</kbd>+<kbd>Z</kbd>。</p></section>
+      <section><h3>破線の枠</h3>
+        <p><kbd>B</kbd> か「枠」を押してドラッグ。「パルス発振回路」のような区切りに使います。枠の線をクリックすると選択できます。</p></section>
+      <section><h3>レポートに入れる</h3><ol>
+        <li>右上の「レポート用に書き出す」を押します。</li>
+        <li>PNG か SVG、解像度、背景を選びます。方眼は入りません。</li>
+        <li>「ファイルとして保存」か「画像をクリップボードへコピー」で Word などに貼り付けます。うまくいかないときはプレビューを右クリックして「画像をコピー」。</li></ol></section>
+      <section><h3>全部消す</h3>
+        <p>右上の「全削除」を押し、ボタンが「もう一度押すと全部消えます」に変わったらもう一度押します。図面の設定（記号の形や線の太さ）は残ります。消したあとでも <kbd>Ctrl</kbd>+<kbd>Z</kbd> で戻せます。</p></section>
+      <section><h3>複数の回路（タブ）</h3><ul>
+        <li>画面のいちばん下のタブで回路を切り替えます。「＋ 回路を追加」で新しい白紙の回路が増えます。</li>
+        <li>表示中のタブの <kbd>⋯</kbd> から、名前の変更・複製・左右への移動・削除ができます。タブをダブルクリックしても名前を変えられます。</li>
+        <li>「全削除」と <kbd>Ctrl</kbd>+<kbd>Z</kbd> は、表示中の回路だけに効きます。</li></ul></section>
+      <section><h3>大きさを変える</h3><ul>
+        <li>何も選んでいないときは、右の「図全体の大きさ」で図全体（部品・配線・文字・線の太さ）をまとめて拡大・縮小します。</li>
+        <li>部品などを複数選んでいるときは「選んだ部分の大きさ」で、選んだ部分だけが変わります。つながっている配線の端もついてきます。</li>
+        <li>50%〜200% のボタンのほか、好きな％を入れて「この倍率にする」も使えます。</li></ul></section>
+      <section><h3>保存</h3>
+        <p>全部の回路がこのブラウザに自動保存されます。ファイルにするときは「保存」（<kbd>Ctrl</kbd>+<kbd>S</kbd>）で形式を選びます。</p><ul>
+        <li><strong>全部の回路をまとめて（.json）</strong>：いつもはこれ。「開く」で全部の回路がタブで戻ります。</li>
+        <li><strong>今の回路だけ（.json）</strong>：1 つだけ渡したいとき。</li>
+        <li><strong>全部の回路の画像（.zip）</strong>：回路ごとの PNG か SVG をまとめた ZIP。レポート用。</li>
+        <li>「開く」で読み込んだ回路は、新しいタブとして足されます（今の回路は消えません）。複数のファイルを一度に選べます。.json を図面にドラッグ＆ドロップしても開けます。</li>
+        <li>.json はダブルクリックしても図にはなりません。必ずこのアプリの「開く」から読み込んでください。</li></ul></section>
+      <section class="span"><h3>バージョン</h3>
+        <p>今使っているのは <strong>v1.4</strong>（2026-12-20 更新）です。画面左上の表示で、同じバージョンかどうかを確かめられます。</p>
+        <ul>
+          <li><strong>v1.4</strong>（2026-12-20）：公開版。記号を JIS C 0617（IEC 60617）に合わせました（抵抗は長方形、接地は 3 本線。図面の設定で旧来の形にも切り替え可）。</li>
+          <li>主な機能：部品・配線（実線／点線）・黒丸／白丸・破線の枠・文字（下付き・上付き）、ラベルの自動配置、複数の回路（タブ）、選んだ部分や図全体の拡大・縮小、.json 保存と画像 ZIP、PNG / SVG 書き出し。</li>
+        </ul></section>
+      <section class="span"><h3>キー操作の一覧</h3>
+        <dl class="keys cols">
+          <dt>V</dt><dd>選択・移動</dd><dt>W</dt><dd>配線</dd><dt>J</dt><dd>黒丸</dd><dt>O</dt><dd>白丸</dd><dt>T</dt><dd>文字</dd><dt>B</dt><dd>破線の枠</dd><dt>E</dt><dd>消しゴム</dd>
+          <dt>R</dt><dd>90°回転</dd><dt>X</dt><dd>左右反転</dd><dt>Y</dt><dd>上下反転</dd><dt>Del</dt><dd>削除</dd><dt>F</dt><dd>全体を表示</dd><dt>+ / −</dt><dd>表示の拡大・縮小</dd><dt>Esc</dt><dd>中断・選択解除</dd>
+          <dt>Ctrl+Z</dt><dd>元に戻す</dd><dt>Ctrl+Y</dt><dd>やり直し</dd><dt>Ctrl+C / V</dt><dd>コピー・貼り付け</dd><dt>Ctrl+D</dt><dd>複製</dd>
+          <dt>Ctrl+A</dt><dd>すべて選択</dd><dt>Ctrl+S</dt><dd>保存（形式を選ぶ）</dd><dt>?</dt><dd>この画面を開く</dd>
+        </dl></section>
+    </div>
+  </div>
+</div>
+<div class="pop" id="pop" hidden role="dialog" aria-label="設定">
+  <div class="pop-body" id="pop-body"></div>
+  <div class="pop-foot"><button class="btn primary" data-pop="ok">決定</button><button class="btn" data-pop="cancel">キャンセル</button></div>
+</div>
+<div class="modal" id="savedlg" hidden role="dialog" aria-modal="true" aria-labelledby="sv-title">
+  <div class="sdlg">
+    <h2 id="sv-title">保存</h2>
+    <label class="sv-opt"><input type="radio" name="sv-fmt" value="book" checked><div><b>全部の回路をまとめて（.json）</b><span>下のタブの回路を全部、1 つのファイルにします。「開く」で読み込むと、全部の回路がタブで戻ります。いつもはこれがおすすめです。</span></div></label>
+    <label class="sv-opt"><input type="radio" name="sv-fmt" value="one"><div><b>今の回路だけ（.json）</b><span>表示している回路 1 つだけを保存します。班の人に 1 つだけ渡すときなどに。</span></div></label>
+    <label class="sv-opt"><input type="radio" name="sv-fmt" value="zip"><div><b>全部の回路の画像（.zip）</b><span>回路ごとに白背景の画像を作り、1 つの ZIP にまとめます。レポートにまとめて貼るときに。中のファイル名は回路の名前になります。</span></div></label>
+    <div class="field" id="sv-img" hidden><span class="lbl">画像の形式</span>
+      <div class="seg"><label><input type="radio" name="sv-ifmt" value="png" checked>PNG（高精細 ×4）</label><label><input type="radio" name="sv-ifmt" value="svg">SVG（拡大しても劣化しない）</label></div></div>
+    <div class="field"><label for="sv-name">ファイル名（拡張子は自動で付きます）</label><input type="text" id="sv-name" value="回路図"></div>
+    <span class="meta" id="sv-meta"></span>
+    <div class="row2"><button class="btn" id="sv-close">閉じる</button><button class="btn primary" id="sv-go">保存する</button></div>
+  </div>
+</div>
+<div class="menu" id="shmenu" hidden role="menu" aria-label="回路の操作"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+"use strict";
+const GRID = 10;
+const FONT = "'BIZ UDPGothic','Hiragino Sans','Yu Gothic','Meiryo','Noto Sans JP',sans-serif";
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f = n => Math.round(n*100)/100;
+
+/* ---------- symbol primitives ---------- */
+const L = (x1,y1,x2,y2) => `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"/>`;
+const CIR = (cx,cy,r,fill) => `<circle cx="${cx}" cy="${cy}" r="${r}"${fill?` style="fill:${fill}"`:''}/>`;
+const RECT = (x,y,w,h,extra='') => `<rect x="${x}" y="${y}" width="${w}" height="${h}"${extra}/>`;
+function head(x1,y1,x2,y2,len=6,w=2.8){
+  const dx=x2-x1, dy=y2-y1, l=Math.hypot(dx,dy)||1, ux=dx/l, uy=dy/l, bx=x2-ux*len, by=y2-uy*len;
+  return `<path d="M${f(x2)} ${f(y2)}L${f(bx-uy*w)} ${f(by+ux*w)}L${f(bx+uy*w)} ${f(by-ux*w)}Z" fill="currentColor" stroke="none"/>`;
+}
+function arrow(x1,y1,x2,y2,len=6,w=2.8){
+  const dx=x2-x1, dy=y2-y1, l=Math.hypot(dx,dy)||1;
+  return L(x1,y1,x2-dx/l*len*.7,y2-dy/l*len*.7)+head(x1,y1,x2,y2,len,w);
+}
+/* text that stays upright whatever the symbol's rotation */
+function textEl(attrs, inner, halo, hw){
+  return (halo ? `<text ${attrs} style="fill:${halo};stroke:${halo};stroke-width:${hw}px;stroke-linejoin:round">${inner}</text>` : '') +
+    `<text ${attrs} fill="currentColor" stroke="none">${inner}</text>`;
+}
+/* "start"/"end" mean "extend away from this point along the symbol's own x axis";
+   converted to a centred label so it stays clear of pins after rotating or mirroring */
+function T(ctx,x,y,s,size,weight,anchor='middle'){
+  if(s===''||s==null) return '';
+  s=String(s); const w=textW(s,size);
+  if(anchor==='start') x+=w/2; else if(anchor==='end') x-=w/2;
+  const inner = hasRich(s) ? richSpans(s,size,null,0,0).h : esc(s);
+  return `<g transform="translate(${f(x)} ${f(y)}) ${ctx.counter||''}">${textEl(`x="0" y="0" dy=".35em" font-size="${size}"${weight?` font-weight="${weight}"`:''} text-anchor="middle" font-family="${FONT}"`, inner, ctx.halo, 2.5)}</g>`;
+}
+function zig(){
+  let p='-20,0';
+  for(let i=0;i<6;i++) p+=` ${f(-20+(i+.5)*40/6)},${i%2?7:-7}`;
+  return `<polyline points="${p} 20,0"/>`;
+}
+const resBody = ctx => ctx.style==='zigzag' ? zig() : RECT(-20,-6,40,12);
+const diodeBase = () => L(-20,0,-7,0)+L(7,0,20,0)+`<path d="M-7 -8L-7 8L7 0Z" fill="currentColor"/>`;
+/* small diode drawn along any direction (for the bridge) */
+function sd(x1,y1,x2,y2,t,s){
+  const dx=x2-x1, dy=y2-y1, l=Math.hypot(dx,dy), ux=dx/l, uy=dy/l, px=-uy, py=ux;
+  const mx=x1+dx*t, my=y1+dy*t, tx=mx+ux*s, ty=my+uy*s, bx=mx-ux*s, by=my-uy*s;
+  return L(x1,y1,x2,y2)+`<path d="M${f(tx)} ${f(ty)}L${f(bx+px*s)} ${f(by+py*s)}L${f(bx-px*s)} ${f(by-py*s)}Z" fill="currentColor"/>`+L(tx+px*s,ty+py*s,tx-px*s,ty-py*s);
+}
+const transistor = (ctx,pnp) => (ctx.trCircle?CIR(3,0,15):'')+L(-20,0,-5,0)+L(-5,-10,-5,10)+L(-5,-5,10,-14)+L(10,-14,10,-20)+L(-5,5,10,14)+L(10,14,10,20)+
+  (pnp ? head(10,14,-1,7.4,6,2.8) : head(-5,5,8,12.8,6,2.8));
+/* pin text that the user can rewrite per part (c.pl) */
+const PT=(ctx,key,def)=>{ const pl=ctx.c&&ctx.c.pl; return pl&&pl[key]!=null?pl[key]:def; };
+const OPA_NUMS = {'1':['2','3','1'], '2':['6','5','7']};
+
+const DEFS = {
+  resistor:{name:'抵抗',group:'受動素子',prefix:'R',value:'10kΩ',pins:[[-30,0],[30,0]],bb:[-30,-8,30,8],
+    draw:c=>L(-30,0,-20,0)+resBody(c)+L(20,0,30,0)},
+  vres:{name:'可変抵抗',group:'受動素子',prefix:'VR',value:'10kΩ',pins:[[-30,0],[30,0]],bb:[-30,-14,30,14],
+    draw:c=>L(-30,0,-20,0)+resBody(c)+L(20,0,30,0)+arrow(-15,12,17,-13)},
+  capacitor:{name:'コンデンサ',group:'受動素子',prefix:'C',value:'0.1µF',pins:[[-20,0],[20,0]],bb:[-20,-12,20,12],
+    draw:()=>L(-20,0,-4,0)+L(-4,-12,-4,12)+L(4,-12,4,12)+L(4,0,20,0)},
+  ecap:{name:'電解・タンタル',group:'受動素子',prefix:'C',value:'1000µF',pins:[[-20,0],[20,0]],bb:[-20,-16,20,12],
+    draw:()=>L(-20,0,-4,0)+L(-4,-12,-4,12)+L(4,-12,4,12)+L(4,0,20,0)+L(-14,-12,-8,-12)+L(-11,-15,-11,-9)},
+  inductor:{name:'コイル',group:'受動素子',prefix:'L',value:'10mH',pins:[[-30,0],[30,0]],bb:[-30,-7,30,2],
+    draw:()=>`<path d="M-30 0H-20a5 5 0 0 1 10 0a5 5 0 0 1 10 0a5 5 0 0 1 10 0a5 5 0 0 1 10 0H30"/>`},
+  transformer:{name:'トランス（CT付）',group:'受動素子',prefix:'T',value:'12V 2回路',pins:[[-30,-20],[-30,20],[30,-30],[30,0],[30,30]],bb:[-30,-31,30,31],
+    draw:()=>L(-30,-20,-15,-20)+L(-30,20,-15,20)+`<path d="M-15 -20a5 5 0 0 0 0 10a5 5 0 0 0 0 10a5 5 0 0 0 0 10a5 5 0 0 0 0 10"/>`+
+      L(-4,-30,-4,30)+L(4,-30,4,30)+
+      `<path d="M15 -30a5 5 0 0 1 0 10a5 5 0 0 1 0 10a5 5 0 0 1 0 10a5 5 0 0 1 0 10a5 5 0 0 1 0 10a5 5 0 0 1 0 10"/>`+
+      L(15,-30,30,-30)+L(15,0,30,0)+L(15,30,30,30)},
+
+  diode:{name:'ダイオード',group:'半導体',prefix:'D',value:'1N4001',pins:[[-20,0],[20,0]],bb:[-20,-9,20,9],
+    draw:()=>diodeBase()+L(7,-8,7,8)},
+  zener:{name:'ツェナー',group:'半導体',prefix:'ZD',value:'5.1V',pins:[[-20,0],[20,0]],bb:[-20,-11,20,11],
+    draw:()=>diodeBase()+`<path d="M3 -11L7 -8L7 8L11 11"/>`},
+  led:{name:'LED',group:'半導体',prefix:'LED',value:'',pins:[[-20,0],[20,0]],bb:[-20,-21,20,9],
+    draw:()=>diodeBase()+L(7,-8,7,8)+arrow(-2,-10,5,-19,5,2.4)+arrow(5,-8,12,-17,5,2.4)},
+  bridge:{name:'ブリッジダイオード',group:'半導体',prefix:'DB',value:'S1NB60',pins:[[-30,-20],[-30,20],[30,-20],[30,20]],bb:[-30,-28,30,28],
+    draw:c=>RECT(-22,-28,44,56,' stroke-dasharray="3 2" stroke-width="0.8"')+L(-30,-20,-16,-20)+L(-30,20,-16,20)+L(16,-20,30,-20)+L(16,20,30,20)+
+      sd(-16,-20,16,-20,.5,4)+sd(-16,20,16,-20,.72,3.6)+sd(16,20,-16,-20,.72,3.6)+sd(16,20,-16,20,.5,4)+
+      CIR(-16,-20,1.6,'currentColor')+CIR(-16,20,1.6,'currentColor')+CIR(16,-20,1.6,'currentColor')+CIR(16,20,1.6,'currentColor')+
+      T(c,-26,-26,PT(c,'a1','~'),9)+T(c,-26,26,PT(c,'a2','~'),9)+T(c,26,-26,PT(c,'p','+'),9)+T(c,26,26,PT(c,'n','−'),9),
+    pinText:[['a1','~','左上（交流）'],['a2','~','左下（交流）'],['p','+','右上（＋出力）'],['n','−','右下（−出力）']]},
+  npn:{name:'NPN',group:'半導体',prefix:'Q',value:'2SC1815',pins:[[-20,0],[10,-20],[10,20]],bb:[-20,-20,18,20],
+    draw:c=>transistor(c,false)},
+  pnp:{name:'PNP',group:'半導体',prefix:'Q',value:'2SA1015',pins:[[-20,0],[10,-20],[10,20]],bb:[-20,-20,18,20],
+    draw:c=>transistor(c,true)},
+
+  opamp:{name:'オペアンプ',group:'IC',prefix:'OA',value:'TL082',lab:'below',defaults:{unit:'1',supply:false},
+    pins:c=>c&&c.supply?[[-30,-10],[-30,10],[30,0],[0,-30],[0,30]]:[[-30,-10],[-30,10],[30,0]],
+    bb:c=>c&&c.supply?[-30,-30,30,30]:[-30,-25,30,25],
+    draw:ctx=>{ const c=ctx.c||{}, n=OPA_NUMS[c.unit];
+      let s=`<path d="M-20 -25L-20 25L25 0Z"/>`+L(-30,-10,-20,-10)+L(-30,10,-20,10)+L(25,0,30,0)+L(-16,-10,-10,-10)+L(-16,10,-10,10)+L(-13,7,-13,13);
+      if(c.supply) s+=L(0,-14,0,-30)+L(0,14,0,30);
+      if(n){ s+=T(ctx,-25,-15,n[0],8)+T(ctx,-25,5,n[1],8)+T(ctx,28,-5,n[2],8); if(c.supply) s+=T(ctx,5,-25,'8',8,0,'start')+T(ctx,5,25,'4',8,0,'start'); }
+      return s; }},
+  inverter:{name:'インバータ',group:'IC',prefix:'IC',value:'',showRef:false,defaults:{pinIn:'1',pinOut:'2'},pins:[[-30,0],[30,0]],bb:[-30,-12,30,12],
+    draw:ctx=>{ const c=ctx.c||{};
+      return L(-30,0,-14,0)+`<path d="M-14 -11L-14 11L9 0Z"/>`+CIR(12.5,0,3.5,ctx.paper)+L(16,0,30,0)+T(ctx,-24,-6,c.pinIn,8)+T(ctx,24,-6,c.pinOut,8); }},
+  counter:{name:'4520 カウンタ',group:'IC',prefix:'IC',value:'4520 COUNTER',showRef:false,
+    pins:[[-50,-20],[50,-20],[50,0],[-20,40],[0,40],[20,40]],bb:[-50,-30,50,40],
+    draw:ctx=>RECT(-40,-30,80,60)+L(-50,-20,-40,-20)+L(40,-20,50,-20)+L(40,0,50,0)+L(-20,30,-20,40)+L(0,30,0,40)+L(20,30,20,40)+
+      T(ctx,-36,-20,PT(ctx,'clk','CLK A'),8,0,'start')+T(ctx,36,-20,PT(ctx,'en','EN'),8,0,'end')+T(ctx,36,0,PT(ctx,'rst','RST'),8,0,'end')+
+      T(ctx,-20,22,PT(ctx,'q0','Q0'),8)+T(ctx,0,22,PT(ctx,'q1','Q1'),8)+T(ctx,20,22,PT(ctx,'q2','Q2'),8)+
+      T(ctx,-45,-25,PT(ctx,'n1','1'),7.5)+T(ctx,45,-25,PT(ctx,'n2','2'),7.5)+T(ctx,45,-5,PT(ctx,'n7','7'),7.5)+T(ctx,-17,36,PT(ctx,'n3','3'),7.5,0,'start')+T(ctx,3,36,PT(ctx,'n4','4'),7.5,0,'start')+T(ctx,23,36,PT(ctx,'n5','5'),7.5,0,'start'),
+    pinText:[['clk','CLK A','左の端子名'],['n1','1','左のピン番号'],['en','EN','右上の端子名'],['n2','2','右上のピン番号'],['rst','RST','右下の端子名'],['n7','7','右下のピン番号'],
+      ['q0','Q0','下・左の端子名'],['n3','3','下・左のピン番号'],['q1','Q1','下・中の端子名'],['n4','4','下・中のピン番号'],['q2','Q2','下・右の端子名'],['n5','5','下・右のピン番号']]},
+  regulator:{name:'レギュレータ',group:'IC',prefix:'IC',value:'7812',showRef:false,showValue:false,pins:[[-30,0],[30,0],[0,20]],bb:[-30,-12,30,20],
+    draw:ctx=>RECT(-20,-10,40,20)+L(-30,0,-20,0)+L(20,0,30,0)+L(0,10,0,20)+(()=>{ const v=(ctx.c?ctx.c.value:'7812')||'', room=ctx.c&&ctx.c.rot%180?17:36; return T(ctx,0,0,v,Math.min(9,room/Math.max(1,textW(v,1))),700); })()+
+      T(ctx,-25,-6,PT(ctx,'I','I'),8)+T(ctx,25,-6,PT(ctx,'O','O'),8)+T(ctx,5,14,PT(ctx,'G','G'),8,0,'start'),
+    pinText:[['I','I','左の端子'],['O','O','右の端子'],['G','G','中央の端子']]},
+
+  battery:{name:'直流電源',group:'電源・接地',prefix:'E',value:'3V',pins:[[-20,0],[20,0]],bb:[-20,-13,20,13],
+    draw:()=>L(-20,0,-3,0)+L(-3,-13,-3,13)+`<rect x="2" y="-6.5" width="3" height="13" fill="currentColor" stroke="none"/>`+L(5,0,20,0)},
+  acsrc:{name:'交流電源',group:'電源・接地',prefix:'V',value:'100V 50Hz',pins:[[-30,0],[30,0]],bb:[-30,-13,30,13],
+    draw:()=>L(-30,0,-13,0)+CIR(0,0,13)+L(13,0,30,0)+`<path d="M-7 0C-5 -8 -2 -8 0 0S5 8 7 0"/>`},
+  isrc:{name:'電流源',group:'電源・接地',prefix:'I',value:'1mA',pins:[[-30,0],[30,0]],bb:[-30,-13,30,13],
+    draw:()=>L(-30,0,-13,0)+CIR(0,0,13)+L(13,0,30,0)+arrow(-7,0,8,0,5.5,2.8)},
+  vcc:{name:'電源端子',group:'電源・接地',prefix:'',value:'+12V',showRef:false,lab:'away',away:[0,-1],pins:[[0,0]],bb:[-8,-20,8,0],
+    draw:c=>L(0,0,0,-10)+CIR(0,-15,5,c.paper)+L(-8,-15,8,-15)},
+  ground:{name:'接地',group:'電源・接地',prefix:'',value:'',showRef:false,showValue:false,pins:[[0,0]],bb:[-10,0,10,18],
+    draw:c=>c.gnd==='lines' ? L(0,0,0,10)+L(-10,10,10,10)+L(-6,14,6,14)+L(-2,18,2,18)
+      : L(0,0,0,8)+L(-9,8,9,8)+L(-5,8,-9,14)+L(-1,8,-5,14)+L(3,8,-1,14)+L(7,8,3,14)},
+
+  terminal:{name:'端子',group:'端子・その他',prefix:'',value:'',showRef:false,lab:'right',pins:[[0,0]],bb:[-4,-4,4,4],
+    draw:c=>CIR(0,0,3.5,c.paper)},
+  arrowin:{name:'信号入力矢印',group:'端子・その他',prefix:'',value:'入力信号',showRef:false,lab:'away',away:[-1,0],pins:[[0,0]],bb:[-26,-4,0,4],
+    draw:()=>L(-26,0,-5,0)+head(-26,0,0,0,7,3.2)},
+  socket:{name:'3ピンソケット',group:'端子・その他',prefix:'J',value:'',showRef:false,pins:[[-20,-20],[-20,0],[-20,20]],bb:[-20,-28,34,28],
+    draw:ctx=>RECT(-8,-28,16,56)+L(-20,-20,-3,-20)+L(-20,0,-3,0)+L(-20,20,-3,20)+CIR(0,-20,2,'currentColor')+CIR(0,0,2,'currentColor')+CIR(0,20,2,'currentColor')+
+      T(ctx,13,-20,PT(ctx,'p','(+)'),8,0,'start')+T(ctx,13,0,PT(ctx,'g','G'),8,0,'start')+T(ctx,13,20,PT(ctx,'m','(−)'),8,0,'start'),
+    pinText:[['p','(+)','上の端子'],['g','G','中の端子'],['m','(−)','下の端子']]},
+  switch:{name:'スイッチ',group:'端子・その他',prefix:'SW',value:'',pins:[[-20,0],[20,0]],bb:[-20,-12,20,3],
+    draw:c=>L(-20,0,-12,0)+CIR(-10,0,2,c.paper)+L(-8.6,-1.2,10,-11)+CIR(10,0,2,c.paper)+L(12,0,20,0)},
+  lamp:{name:'ランプ',group:'端子・その他',prefix:'PL',value:'',pins:[[-20,0],[20,0]],bb:[-20,-10,20,10],
+    draw:()=>L(-20,0,-10,0)+CIR(0,0,10)+L(10,0,20,0)+L(-7.07,-7.07,7.07,7.07)+L(-7.07,7.07,7.07,-7.07)},
+  voltmeter:{name:'電圧計',group:'端子・その他',prefix:'V',value:'',showRef:false,pins:[[-30,0],[30,0]],bb:[-30,-12,30,12],
+    draw:c=>L(-30,0,-12,0)+CIR(0,0,12)+L(12,0,30,0)+T(c,0,0,'V',13,700)},
+  ammeter:{name:'電流計',group:'端子・その他',prefix:'A',value:'',showRef:false,pins:[[-30,0],[30,0]],bb:[-30,-12,30,12],
+    draw:c=>L(-30,0,-12,0)+CIR(0,0,12)+L(12,0,30,0)+T(c,0,0,'A',13,700)},
+};
+const GROUPS = ['受動素子','半導体','IC','電源・接地','端子・その他'];
+const getPins = c => { const p=DEFS[c.type].pins; return typeof p==='function'?p(c):p; };
+const getBB = c => { const b=DEFS[c.type].bb; return typeof b==='function'?b(c):b; };
+
+/* ---------- document ---------- */
+const STORE = 'kairo-drafter-v2';
+const APP_VERSION='1.4';
+const DEFAULT_SETTINGS = {resStyle:'jis', gnd:'lines', trCircle:false, halo:true, autoDots:true, stroke:1.6, font:11};
+let nid = 1;
+const newId = p => p + (nid++);
+const C = (id,type,x,y,rot,o) => ({id,type,x,y,rot,mir:false,ref:'',value:DEFS[type].value,showRef:false,showValue:true,lx:0,ly:0,...(DEFS[type].defaults||{}),...o});
+const W = (id,x1,y1,x2,y2) => ({id,x1,y1,x2,y2});
+function emptyDoc(s){ return {v:2, settings:{...DEFAULT_SETTINGS,...(s||{})}, comps:[], wires:[], texts:[], rects:[], dots:[], noDots:[]}; }
+function normalize(d){
+  if(!d || !Array.isArray(d.comps) || !Array.isArray(d.wires) || !Array.isArray(d.texts) || !d.comps.every(c=>DEFS[c.type])) return null;
+  d.rects = Array.isArray(d.rects) ? d.rects : [];
+  d.dots = Array.isArray(d.dots) ? d.dots : [];
+  d.noDots = Array.isArray(d.noDots) ? d.noDots : [];
+  d.settings = {...DEFAULT_SETTINGS, ...(d.settings||{})};
+  for(const c of d.comps){ const df=DEFS[c.type].defaults; if(df) for(const k in df) if(c[k]===undefined) c[k]=df[k]; }
+  return d;
+}
+function syncNid(){
+  let m=0; for(const it of [...doc.comps,...doc.wires,...doc.texts,...doc.rects,...doc.dots]){ const n=parseInt(String(it.id).slice(1),10); if(n>m) m=n; }
+  nid=m+1;
+}
+
+/* ---------- 複数の回路（タブ）。book.sheets[i].doc が各回路、doc は表示中の回路 ---------- */
+let shSeq = 0;
+const newSheetId = () => 's' + Date.now().toString(36) + (shSeq++);
+const isEmptyDoc = d => !(d.comps.length||d.wires.length||d.texts.length||d.rects.length||(d.dots||[]).length);
+let doc = null, book = null;
+try {
+  const b = JSON.parse(localStorage.getItem(STORE+'-book')||'null');
+  if(b && Array.isArray(b.sheets) && b.sheets.length){
+    const sh = b.sheets.map(x=>({id:x.id||newSheetId(), name:String(x.name||'回路'), doc:normalize(x.doc)})).filter(x=>x.doc);
+    if(sh.length) book = {active:Math.max(0,Math.min(sh.length-1,b.active|0)), sheets:sh};
+  }
+} catch(e){}
+if(!book){
+  try { doc = normalize(JSON.parse(localStorage.getItem(STORE)||'null')); } catch(e){}
+  if(!doc) doc = emptyDoc();
+  book = {active:0, sheets:[{id:newSheetId(), name:'回路1', doc}]};
+}
+doc = book.sheets[book.active].doc;
+const syncDoc = () => { book.sheets[book.active].doc = doc; };
+syncNid();
+
+let prefs = {grid:true, size:1};
+try { Object.assign(prefs, JSON.parse(localStorage.getItem(STORE+'-prefs')||'{}')); } catch(e){}
+
+let view = {x:0,y:0,z:2};
+let tool = 'select', placeType = null, ghost = {rot:0, mir:false};
+let sel = new Set();
+let undoStack = [], redoStack = [], pending = null;
+let wireRun = null, cursor = {x:0,y:0}, hover = false;
+let drag = null, spaceDown = false, clip = null;
+const pointers = new Map(); let pinch = null;
+
+const findC = id => doc.comps.find(c=>c.id===id);
+const findW = id => doc.wires.find(w=>w.id===id);
+const findT = id => doc.texts.find(t=>t.id===id);
+const findR = id => doc.rects.find(r=>r.id===id);
+const findD = id => doc.dots.find(d=>d.id===id);
+const exists = id => findC(id)||findW(id)||findT(id)||findR(id)||findD(id);
+const snapv = v => Math.round(v/GRID)*GRID;
+const snapP = p => ({x:snapv(p.x), y:snapv(p.y)});
+/* grid snap, but lock onto a nearby pin (resized parts can have pins between grid lines) */
+function snapPin(p){
+  let best=null, bd=Math.max(4,9/view.z);
+  for(const c of doc.comps) for(const q of compPins(c)){ const d=Math.hypot(q[0]-p.x,q[1]-p.y); if(d<bd){bd=d;best={x:q[0],y:q[1]};} }
+  return best||snapP(p);
+}
+
+function snapshot(){ return JSON.stringify(doc); }
+function checkpoint(){ undoStack.push(snapshot()); if(undoStack.length>200) undoStack.shift(); redoStack=[]; }
+function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); doc=JSON.parse(undoStack.pop()); after(); }
+function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); doc=JSON.parse(redoStack.pop()); after(); }
+function after(){ sel=new Set([...sel].filter(exists)); wireRun=null; syncNid(); buildPalette(); render(true); }
+
+/* ---------- geometry ---------- */
+function tp(c,px,py){
+  const k=c.sc||1; px*=k; py*=k;
+  if(c.mir) px=-px;
+  const r=c.rot*Math.PI/180, co=Math.round(Math.cos(r)), si=Math.round(Math.sin(r));
+  return [f(c.x+px*co-py*si), f(c.y+px*si+py*co)];
+}
+function compBox(c){
+  const b=getBB(c); const pts=[tp(c,b[0],b[1]),tp(c,b[2],b[1]),tp(c,b[0],b[3]),tp(c,b[2],b[3])];
+  return {x1:Math.min(...pts.map(p=>p[0])),y1:Math.min(...pts.map(p=>p[1])),x2:Math.max(...pts.map(p=>p[0])),y2:Math.max(...pts.map(p=>p[1]))};
+}
+const compPins = c => getPins(c).map(p=>tp(c,p[0],p[1]));
+function rawW(s,fs){ let w=0; for(const ch of String(s)){ const k=ch.codePointAt(0); w += (k<0x2000 && ch!=='Ω') ? fs*.58 : (ch==='Ω'?fs*.75:fs); } return w; }
+/* _x or _{xyz} = subscript, ^x or ^{xyz} = superscript, \_ \^ = the characters themselves */
+function richParse(s){
+  s=String(s); const out=[]; let buf='', i=0;
+  const push=(t,k)=>{ if(!t) return; const l=out[out.length-1]; if(l&&l.k===k) l.t+=t; else out.push({t,k}); };
+  while(i<s.length){
+    const ch=s[i];
+    if(ch==='\\' && (s[i+1]==='_'||s[i+1]==='^')){ buf+=s[i+1]; i+=2; continue; }
+    if((ch==='_'||ch==='^') && i+1<s.length){
+      const k=ch==='_'?-1:1; let t='', j=i+1;
+      if(s[j]==='{'){ const e=s.indexOf('}',j+1); if(e<0){ buf+=ch; i++; continue; } t=s.slice(j+1,e); j=e+1; }
+      else { t=[...s.slice(j)][0]; j+=t.length; }
+      push(buf,0); buf=''; push(t,k); i=j; continue;
+    }
+    buf+=ch; i++;
+  }
+  push(buf,0); return out;
+}
+const hasRich = s => /[_^]/.test(String(s));
+function textW(s,fs){ if(!hasRich(s)) return rawW(s,fs); return richParse(s).reduce((w,g)=>w+rawW(g.t,g.k?fs*.7:fs),0); }
+/* tspans for one line; base = dy to apply at the start (line feed), returns {h, off} with the baseline offset left at the end */
+function richSpans(s,fs,x,base,off0){
+  const segs=richParse(s); let h='', off=off0||0, first=true;
+  if(!segs.length) segs.push({t:' ',k:0});
+  for(const g of segs){
+    const target = g.k<0 ? fs*.32 : g.k>0 ? -fs*.42 : 0;
+    const dy = (first?base:0) + target - off;
+    h+=`<tspan${first&&x!=null?` x="${f(x)}"`:''}${dy?` dy="${f(dy)}"`:''}${g.k?` font-size="${f(fs*.7)}"`:''}>${esc(g.t)}</tspan>`;
+    off=target; first=false;
+  }
+  return {h,off};
+}
+function richLines(lines,fs,x,lh){
+  let h='', off=0;
+  lines.forEach((l,i)=>{ const r=richSpans(l,fs,x,i?lh:0,off); h+=r.h; off=r.off; });
+  return h;
+}
+const SIDE_ORDER={above:['above','below','right','left'],below:['below','above','right','left'],right:['right','left','above','below'],left:['left','right','above','below']};
+function labelFields(c){ const f=[]; if(c.showRef&&c.ref) f.push(['ref',String(c.ref).split('\n')]); if(c.showValue&&c.value) f.push(['value',String(c.value).split('\n')]); return f; }
+function labelLines(c){ return labelFields(c).flatMap(x=>x[1]); }
+function prefSide(c,b){
+  const d=DEFS[c.type]; let side=d.lab||'auto';
+  if(side==='away'){ const p0=tp(c,0,0), p1=tp(c,d.away[0],d.away[1]), dx=p1[0]-p0[0], dy=p1[1]-p0[1]; side = dy<0?'above':dy>0?'below':dx>0?'right':'left'; }
+  if(side==='auto') side=(b.x2-b.x1)>=(b.y2-b.y1)?'above':'right';
+  return side;
+}
+function placeLabel(lines,b,side,gap){
+  const fs=doc.settings.font, lh=fs*1.22, w=Math.max(...lines.map(s=>textW(s,fs))), g=5+gap;
+  let x,y,anchor; const midY=(b.y1+b.y2)/2-(lines.length*lh)/2+fs*.85;
+  if(side==='above'){ anchor='middle'; x=(b.x1+b.x2)/2; y=b.y1-g-(lines.length-1)*lh; }
+  else if(side==='below'){ anchor='middle'; x=(b.x1+b.x2)/2; y=b.y2+g+fs*.85; }
+  else if(side==='left'){ anchor='end'; x=b.x1-g-1; y=midY; }
+  else { anchor='start'; x=b.x2+g+1; y=midY; }
+  return {lines,x,y,anchor,fs,lh,w,side,gap};
+}
+function finishLabel(li,dx,dy){
+  li.x+=dx; li.y+=dy;
+  const x1=li.anchor==='middle'?li.x-li.w/2:li.anchor==='end'?li.x-li.w:li.x, y1=li.y-li.fs*.85;
+  li.box={x1,y1,x2:x1+li.w,y2:y1+li.lines.length*li.lh};
+  return li;
+}
+const hit = (a,b) => !(a.x2<b.x1||a.x1>b.x2||a.y2<b.y1||a.y1>b.y2);
+let labelMap=new Map(), textMap=new Map();
+const shiftBox=(b,dx,dy)=>({x1:b.x1+dx,y1:b.y1+dy,x2:b.x2+dx,y2:b.y2+dy});
+/* candidate nudges around a fixed spot, nearest first */
+const NUDGES=(()=>{ const o=[]; for(let dy=-36;dy<=36;dy+=4) for(let dx=-48;dx<=48;dx+=4) o.push([dx,dy,Math.hypot(dx,dy*1.2)]); return o.sort((p,q)=>p[2]-q[2]); })();
+function layoutLabels(){
+  const map=new Map(), tmap=new Map(), placed=[];
+  const wb=doc.wires.map(w=>{const b=wireBox(w);return {x1:b.x1-1.5,y1:b.y1-1.5,x2:b.x2+1.5,y2:b.y2+1.5};});
+  const cb=doc.comps.map(compBox);
+  const jb=[...junctions(),...doc.dots.map(d=>[d.x,d.y])].map(([x,y])=>({x1:x-3,y1:y-3,x2:x+3,y2:y+3}));
+  const tb0=doc.texts.map(textBox);
+  const rb=doc.rects.map(r=>[{x1:r.x,y1:r.y-1,x2:r.x+r.w,y2:r.y+1},{x1:r.x,y1:r.y+r.h-1,x2:r.x+r.w,y2:r.y+r.h+1},{x1:r.x-1,y1:r.y,x2:r.x+1,y2:r.y+r.h},{x1:r.x+r.w-1,y1:r.y,x2:r.x+r.w+1,y2:r.y+r.h}]).flat();
+  const score=(box,texts)=>{ let n=0;
+    for(const b of wb) if(hit(box,b)) n+=3;
+    for(const b of cb) if(hit(box,b)) n+=3;
+    for(const b of jb) if(hit(box,b)) n+=3;
+    for(const b of placed) if(hit(box,b)) n+=5;
+    for(const b of texts) if(hit(box,b)) n+=4;
+    for(const b of rb) if(hit(box,b)) n+=1.5;
+    return n; };
+  const nudge=(box,texts)=>{ let best=[0,0], bs=Infinity;
+    for(const [dx,dy,d] of NUDGES){ const sc=score(shiftBox(box,dx,dy),texts)+d*.02; if(sc<bs){bs=sc;best=[dx,dy];} if(sc<1) break; }
+    return best; };
+
+  /* place the most constrained labels first: pinned ones, then power/arrow labels, then the rest */
+  const rank=c=>c.ls?0:DEFS[c.type].lab==='away'?1:2;
+  const order=[...doc.comps].sort((p,q)=>rank(p)-rank(q));
+  for(const c of order){
+    const lines=labelLines(c); if(!lines.length) continue;
+    const b=compBox(c); let li;
+    if(c.ls){
+      li=finishLabel(placeLabel(lines,b,c.ls,c.lg||0),c.lx||0,c.ly||0);
+      const [dx,dy]=nudge(li.box,tb0); if(dx||dy) finishLabel(li,dx,dy);
+    } else {
+      const pref=prefSide(c,b), order=SIDE_ORDER[pref], away=DEFS[c.type].lab==='away';
+      const cands=[];
+      order.forEach((side,si)=>{ const sp=(away&&si>0?4:0)+si*.3;
+        for(const gap of [0,6,12,20,30]) for(const sl of [0,8,-8,16,-16,24,-24,32,-32])
+          cands.push([side,gap,sl,sp+gap*.04+Math.abs(sl)*.03]); });
+      cands.sort((p,q)=>p[3]-q[3]);
+      let best=null, bs=Infinity;
+      for(const [side,gap,sl,pen] of cands){
+        const horiz=side==='above'||side==='below';
+        const cand=finishLabel(placeLabel(lines,b,side,gap),horiz?sl:0,horiz?0:sl*.6);
+        const sc=score(cand.box,tb0)+pen;
+        if(sc<bs){ bs=sc; best=cand; }
+        if(bs<1 && pen>=bs) break;
+      }
+      li=best;
+    }
+    map.set(c.id,li); placed.push(li.box);
+  }
+  /* free text: shift slightly if it sits on a wire, symbol or label */
+  doc.texts.forEach((t,i)=>{
+    const others=tb0.filter((_,j)=>j!==i);
+    const [dx,dy]=nudge(tb0[i],others.concat([...tmap.values()].map(v=>v.box)));
+    tmap.set(t.id,{dx,dy,box:shiftBox(tb0[i],dx,dy)});
+  });
+  labelMap=map; textMap=tmap; return map;
+}
+const dispTextBox = t => (textMap.get(t.id)||{box:textBox(t)}).box;
+const labelInfo = c => labelMap.get(c.id);
+function textBox(t){
+  const lines=String(t.text).split('\n'); const w=Math.max(8,...lines.map(s=>textW(s,t.size)));
+  const y1=t.y-t.size*.85; return {x1:t.x,y1,x2:t.x+w,y2:y1+lines.length*t.size*1.3};
+}
+const rectBox = r => ({x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h});
+const wireBox = w => ({x1:Math.min(w.x1,w.x2),y1:Math.min(w.y1,w.y2),x2:Math.max(w.x1,w.x2),y2:Math.max(w.y1,w.y2)});
+function onSeg(px,py,w,strict){
+  const cross=(w.x2-w.x1)*(py-w.y1)-(w.y2-w.y1)*(px-w.x1);
+  if(Math.abs(cross)>.01) return false;
+  const dot=(px-w.x1)*(w.x2-w.x1)+(py-w.y1)*(w.y2-w.y1), len2=(w.x2-w.x1)**2+(w.y2-w.y1)**2;
+  return strict ? (dot>0 && dot<len2) : (dot>=0 && dot<=len2);
+}
+function segDist(px,py,w){
+  const dx=w.x2-w.x1, dy=w.y2-w.y1, l2=dx*dx+dy*dy; let t=l2?((px-w.x1)*dx+(py-w.y1)*dy)/l2:0; t=Math.max(0,Math.min(1,t));
+  return Math.hypot(px-(w.x1+t*dx), py-(w.y1+t*dy));
+}
+/* A dot only where lines really branch: three or more different directions meet.
+   Wires drawn on top of each other, or a corner, never make a dot; points the user switched off (doc.noDots) are skipped. */
+function autoJunctions(){
+  const pts=new Map(), key=(x,y)=>x+','+y;
+  for(const w of doc.wires){ pts.set(key(w.x1,w.y1),[w.x1,w.y1]); pts.set(key(w.x2,w.y2),[w.x2,w.y2]); }
+  const pinAt=new Map(); let pi=0;
+  for(const c of doc.comps) for(const p of compPins(c)){ const k=key(p[0],p[1]); pts.set(k,[p[0],p[1]]); (pinAt.get(k)||pinAt.set(k,[]).get(k)).push('p'+(pi++)); }
+  const dir=(dx,dy)=>{ const l=Math.hypot(dx,dy)||1; return Math.round(dx/l*8)+':'+Math.round(dy/l*8); };
+  const out=[];
+  for(const [k,[x,y]] of pts){
+    const dirs=new Set(pinAt.get(k)||[]);
+    for(const w of doc.wires){
+      if(w.x1===x&&w.y1===y){ if(w.x2!==x||w.y2!==y) dirs.add(dir(w.x2-x,w.y2-y)); }
+      else if(w.x2===x&&w.y2===y){ dirs.add(dir(w.x1-x,w.y1-y)); }
+      else if(onSeg(x,y,w,true)){ dirs.add(dir(w.x1-x,w.y1-y)); dirs.add(dir(w.x2-x,w.y2-y)); }
+    }
+    if(dirs.size>=3) out.push([x,y]);
+  }
+  return out;
+}
+function junctions(){
+  if(doc.settings.autoDots===false) return [];
+  const off=new Set(doc.noDots||[]);
+  return autoJunctions().filter(([x,y])=>!off.has(x+','+y));
+}
+function connectable(p){
+  for(const c of doc.comps) for(const q of compPins(c)) if(q[0]===p.x&&q[1]===p.y) return true;
+  if(doc.dots.some(d=>d.x===p.x&&d.y===p.y)) return true;
+  return doc.wires.some(w=>onSeg(p.x,p.y,w,false));
+}
+
+/* ---------- rendering ---------- */
+const symCtx = paper => ({style:doc.settings.resStyle, gnd:doc.settings.gnd, trCircle:doc.settings.trCircle, paper, halo:doc.settings.halo?paper:null});
+function compMarkup(c,ctx){
+  const m=c.mir?-1:1, k=c.sc||1;
+  return `<g transform="translate(${c.x} ${c.y}) rotate(${c.rot}) scale(${m*k} ${k})"${k!==1?` stroke-width="${f(doc.settings.stroke/k)}"`:''}>${DEFS[c.type].draw({...ctx,c,counter:`scale(${m} 1) rotate(${-c.rot})`})}</g>`;
+}
+function labelMarkup(li,halo){
+  return textEl(`x="${f(li.x)}" y="${f(li.y)}" font-size="${li.fs}" text-anchor="${li.anchor}" font-family="${FONT}"`,
+    richLines(li.lines,li.fs,li.x,li.lh), halo, 3.5);
+}
+function textMarkup(t,halo){
+  const lines=String(t.text).split('\n');
+  return textEl(`x="${t.x}" y="${t.y}" font-size="${t.size}" font-family="${FONT}"`,
+    richLines(lines,t.size,t.x,t.size*1.3), halo, 3.5);
+}
+function sceneMarkup(ctx, editor){
+  layoutLabels();
+  const S = id => !editor ? '' : eraseHover&&eraseHover.id===id&&eraseHover.kind!=='label' ? ' class="erasing"' : sel.has(id) ? ' class="sel"' : '';
+  let s='';
+  for(const r of doc.rects) s+=`<g${S(r.id)}>${RECT(r.x,r.y,r.w,r.h,` stroke-dasharray="6 4" stroke-width="${f(doc.settings.stroke*.75)}" stroke-linecap="butt"`)}</g>`;
+  const da=`${f(doc.settings.stroke*3.2)} ${f(doc.settings.stroke*2.4)}`;
+  for(const w of doc.wires) s+=`<g${S(w.id)}${w.dash?` stroke-dasharray="${da}" stroke-linecap="butt"`:''}>${L(w.x1,w.y1,w.x2,w.y2)}</g>`;
+  for(const c of doc.comps){
+    s+=`<g${S(c.id)}>${compMarkup(c,ctx)}`;
+    const li=labelMap.get(c.id); if(li) s+= editor&&eraseHover&&eraseHover.kind==='label'&&eraseHover.id===c.id ? `<g class="erasing">${labelMarkup(li,ctx.halo)}</g>` : labelMarkup(li,ctx.halo);
+    if(editor && sel.has(c.id)){ const b=compBox(c); s+=`<rect class="selbox" x="${b.x1-4}" y="${b.y1-4}" width="${b.x2-b.x1+8}" height="${b.y2-b.y1+8}"/>`; }
+    s+='</g>';
+  }
+  for(const t of doc.texts){
+    { const o=textMap.get(t.id); s+=`<g${S(t.id)}>${textMarkup(o?{...t,x:t.x+o.dx,y:t.y+o.dy}:t,ctx.halo)}`; }
+    if(editor && sel.has(t.id)){ const b=dispTextBox(t); s+=`<rect class="selbox" x="${f(b.x1-3)}" y="${f(b.y1-3)}" width="${f(b.x2-b.x1+6)}" height="${f(b.y2-b.y1+6)}"/>`; }
+    s+='</g>';
+  }
+  const manual=new Set(doc.dots.map(d=>d.x+','+d.y));
+  for(const [x,y] of junctions()) if(!manual.has(x+','+y)){ const m=CIR(x,y,2.8,'currentColor'); s+= editor&&eraseHover&&eraseHover.kind==='autodot'&&eraseHover.id===x+','+y ? `<g class="erasing">${m}</g>` : m; }
+  for(const d of doc.dots){
+    const m = d.open ? CIR(d.x,d.y,3.4,ctx.paper) : CIR(d.x,d.y,2.8,'currentColor');
+    s += editor&&eraseHover&&eraseHover.id===d.id ? `<g class="erasing">${m}</g>` : editor&&sel.has(d.id) ? `<g class="sel">${m}<circle class="selbox" cx="${d.x}" cy="${d.y}" r="7"/></g>` : m; }
+  return s;
+}
+
+const stage=$('#stage'), svg=$('#svg'), world=$('#world');
+let inspKey='';
+function render(forceInsp){
+  const ctx=symCtx('var(--paper)');
+  let s=`<g fill="none" stroke="currentColor" stroke-width="${doc.settings.stroke}" stroke-linecap="round" stroke-linejoin="round">`;
+  s+=sceneMarkup(ctx,true);
+  if(tool==='wire' && wireRun){
+    const last=wireRun.pts[wireRun.pts.length-1], c=snapPin(cursor);
+    const pts=[last,...lPath(last,c)], d='M'+pts.map(p=>p.x+' '+p.y).join('L');
+    s+=`<path class="preview" d="${d}" stroke-dasharray="4 3"/>`;
+  }
+  if(tool==='place' && placeType && hover){
+    const g=snapP(cursor), d=DEFS[placeType];
+    s+=`<g class="ghost">${compMarkup({type:placeType,x:g.x,y:g.y,rot:ghost.rot,mir:ghost.mir,sc:prefs.size||1,value:d.value,...(d.defaults||{})},ctx)}</g>`;
+  }
+  if(drag && drag.kind==='frame'){
+    const a=drag.start,b=drag.cur;
+    s+=`<g class="preview">${RECT(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(b.x-a.x),Math.abs(b.y-a.y),' stroke-dasharray="6 4"')}</g>`;
+  }
+  s+='</g>';
+  if((tool==='wire'||tool==='text'||tool==='frame'||tool==='dot') && hover){ const g=(tool==='wire'||tool==='dot')?snapPin(cursor):snapP(cursor); s+=`<circle class="snapdot" cx="${g.x}" cy="${g.y}" r="${f(5/view.z)}" stroke-width="${f(1.3/view.z)}"/>`; }
+  if(drag && drag.kind==='box'){
+    const a=drag.start, b=drag.cur, x=Math.min(a.x,b.x), y=Math.min(a.y,b.y);
+    s+=`<rect class="band${b.x<a.x?' cross':''}" x="${x}" y="${y}" width="${Math.abs(b.x-a.x)}" height="${Math.abs(b.y-a.y)}" stroke-width="${1/view.z}"/>`;
+  }
+  world.setAttribute('transform',`translate(${f(view.x)} ${f(view.y)}) scale(${view.z})`);
+  world.innerHTML=s;
+  updateGrid();
+  updateScrollbars();
+  stage.className='stage c-'+(drag&&drag.kind==='pan'?'pan':tool);
+  $('#st-zoom').textContent=Math.round(view.z*100)+'%'; $('#zb-pct').textContent=Math.round(view.z*100)+'%';
+  $('#st-count').textContent=`部品 ${doc.comps.length} ・ 配線 ${doc.wires.length}`;
+  $('#empty').hidden = !!(doc.comps.length||doc.wires.length||doc.texts.length||doc.rects.length||doc.dots.length||tool!=='select');
+  for(const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool===tool));
+  for(const b of document.querySelectorAll('.part')) b.setAttribute('aria-pressed', String(tool==='place'&&b.dataset.type===placeType));
+  const key=tool+'|'+placeType+'|'+[...sel].join(',');
+  if(forceInsp || key!==inspKey){ inspKey=key; buildInspector(); }
+  $('#st-hint').textContent=HINTS[tool];
+  save();
+}
+let raf=0; const schedule=()=>{ if(!raf) raf=requestAnimationFrame(()=>{raf=0;render();}); };
+function updateGrid(){
+  if(!prefs.grid){ stage.style.backgroundImage='none'; return; }
+  const z=view.z, M=50*z, m=10*z, showMinor=m>=6;
+  const maj='linear-gradient(to right,var(--grid-major) 1px,transparent 1px),linear-gradient(to bottom,var(--grid-major) 1px,transparent 1px)';
+  const min=',linear-gradient(to right,var(--grid-minor) 1px,transparent 1px),linear-gradient(to bottom,var(--grid-minor) 1px,transparent 1px)';
+  stage.style.backgroundImage=maj+(showMinor?min:'');
+  stage.style.backgroundSize=`${M}px ${M}px,${M}px ${M}px`+(showMinor?`,${m}px ${m}px,${m}px ${m}px`:'');
+  const pos=`${view.x}px ${view.y}px`; stage.style.backgroundPosition=Array(showMinor?4:2).fill(pos).join(',');
+}
+const HINTS={
+  select:'クリックで選択・ドラッグで移動／空白をドラッグで範囲選択（右→左は接触選択）／ホイールで拡大縮小／中ボタンか Space＋ドラッグでスクロール',
+  wire:'クリックで折れ点を置く／端子や配線に当たると自動で終了／同じ点を再クリックか Esc で終了',
+  place:'クリックで配置（続けて置けます）／R 回転・X 反転／Esc で終了',
+  text:'クリックした位置に文字を置きます',
+  frame:'ドラッグで破線の枠を描きます（「パルス発振回路」などの区切りに）',
+  erase:'消したい物をクリック（押したままなぞると続けて消せます）／ラベルの文字だけ消すこともできます／Ctrl+Z で戻せます／Esc で終了',
+  dot:'クリックで丸を置きます（J で黒丸⇄白丸）／同じ丸をもう一度クリックで消去／Esc で終了',
+};
+let saveT=0;
+function save(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{
+  syncDoc();
+  localStorage.setItem(STORE+'-book', JSON.stringify({active:book.active, sheets:book.sheets.map(x=>({id:x.id,name:x.name,doc:x.doc}))}));
+  localStorage.setItem(STORE,snapshot());
+}catch(e){} },300); }
+
+/* ---------- palette ---------- */
+function thumb(type){
+  const d=DEFS[type], b=typeof d.bb==='function'?d.bb(null):d.bb, pad=4, w=b[2]-b[0]+pad*2, h=b[3]-b[1]+pad*2;
+  const ctx={...symCtx('var(--panel)'),counter:''};
+  return `<svg viewBox="${b[0]-pad} ${b[1]-pad} ${w} ${h}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d.draw(ctx)}</g></svg>`;
+}
+function buildPalette(){
+  let h='';
+  for(const g of GROUPS){
+    h+=`<h3>${g}</h3><div class="parts">`;
+    for(const [k,d] of Object.entries(DEFS)) if(d.group===g) h+=`<button class="part" data-type="${k}" title="${d.name}">${thumb(k)}<span>${d.name}</span></button>`;
+    h+='</div>';
+  }
+  $('#palette').innerHTML=h;
+}
+$('#palette').addEventListener('click',e=>{
+  const b=e.target.closest('.part'); if(!b) return;
+  if(tool==='place' && placeType===b.dataset.type){ setTool('select'); return; }
+  placeType=b.dataset.type; ghost={rot:0,mir:false}; setTool('place');
+});
+
+function setTool(t){
+  wireRun=null; eraseHover=null;
+  tool=t; if(t!=='place') placeType=null;
+  if(t!=='select') sel.clear();
+  render();
+}
+
+/* ---------- inspector ---------- */
+const chk = (id,f,on,label) => `<label class="check"><input type="checkbox" id="${id}" data-f="${f}"${on?' checked':''}>${label}</label>`;
+const radio = (name,f,val,cur,label) => `<label><input type="radio" name="${name}" data-f="${f}" value="${val}"${cur===val?' checked':''}>${label}</label>`;
+function buildInspector(){
+  if(popOpen){ insp.innerHTML=`<h2>設定</h2><p class="note">右クリックで開いた設定を編集中です。「決定」か「キャンセル」で閉じます。</p>`; }
+  const el=popOpen?$('#pop-body'):$('#insp'); let h='';
+  const ids=[...sel];
+  if(tool==='erase'){
+    h=`<h2>消しゴム</h2>
+    <p class="note">消したい部品・配線・文字・丸・枠をクリックすると消えます。マウスを押したままなぞると、触れた物を続けて消せます。消える物は赤く表示されます。</p>
+    <p class="note">部品のラベル（R1 や 10k）をクリックすると、その文字だけが消えます（部品は残ります）。</p>
+    <dl class="keys"><dt>Ctrl+Z</dt><dd>消しすぎたら戻す</dd><dt>Esc</dt><dd>消しゴムを終える</dd></dl>`;
+  } else if(tool==='dot'){
+    h=`<h2>丸を置く</h2>
+    <div class="field"><span class="lbl">種類</span><div class="seg">
+      <label><input type="radio" name="f-ds" data-f="dotStyle" value="0"${prefs.dotOpen?'':' checked'}>● 黒丸</label>
+      <label><input type="radio" name="f-ds" data-f="dotStyle" value="1"${prefs.dotOpen?' checked':''}>○ 白丸</label></div></div>
+    <p class="note">クリックした所に置けます。同じ種類の丸をもう一度クリックすると消え、違う種類ならそちらに変わります。自動で付いた黒丸をクリックすると、その黒丸を消せます。</p>
+    <dl class="keys"><dt>J</dt><dd>黒丸 ⇄ 白丸の切り替え</dd><dt>O</dt><dd>白丸ですぐ始める</dd><dt>Esc</dt><dd>終える</dd></dl>`;
+  } else if(tool==='place'){
+    const d=DEFS[placeType];
+    h=`<h2>${d.name}を配置</h2><div class="pvthumb" style="color:var(--ink)">${thumb(placeType)}</div>
+      <p class="note">図面上をクリックすると置けます。続けて何個でも置けます。</p>
+      ${d.value!==''||prefs.lastVal&&prefs.lastVal[placeType]!=null?`<div class="field"><label for="f-pval">置くときの値・型番</label><div class="rf" contenteditable="true" role="textbox" id="f-pval" data-f="pval" data-ph="空欄なら値なし">${richHTML(placeValue(placeType))}</div><div class="row">${RICH_CHIPS}</div><p class="note">ここを変えると、これから置く${d.name}がすべてこの値になります。最後に入力した値を覚えています。</p></div>`:''}
+      <div class="field"><label for="f-pref">置くときの番号・名前</label><div class="rf one" contenteditable="true" role="textbox" id="f-pref" data-f="pref" data-ph="空欄なら ${d.prefix?d.prefix+'1, '+d.prefix+'2 …と自動で番号':'なし'}">${richHTML(prefs.lastRef&&prefs.lastRef[placeType]||'')}</div><p class="note">「抵抗」のように入れると、全部その名前で置かれます。空欄に戻すと自動の番号になります。</p></div>
+      <div class="field"><label for="f-psize">置くときの大きさ</label><select id="f-psize" data-f="psize">${SIZES.map(([v,n])=>`<option value="${v}"${v==(prefs.size||1)?' selected':''}>${n}</option>`).join('')}</select></div>
+      <dl class="keys"><dt>R</dt><dd>90°回転</dd><dt>X</dt><dd>左右反転</dd><dt>Esc</dt><dd>配置を終える</dd></dl>`;
+  } else if(ids.length===1 && findC(ids[0])){
+    const c=findC(ids[0]), d=DEFS[c.type];
+    h=`<h2>${d.name}<small>${c.x/GRID}, ${c.y/GRID}</small></h2>
+    <p class="note">図面上の文字をダブルクリックすると、その場で書き直せます。</p>
+    <div class="field" data-id="${c.id}"><label for="f-ref">部品番号・名前</label><div class="rf" contenteditable="true" role="textbox" aria-multiline="true" id="f-ref" data-f="ref" data-ph="例：R1、OA 1 (1)">${richHTML(c.ref)}</div><div class="row">${RICH_CHIPS}</div></div>
+    <div class="field" data-id="${c.id}"><label for="f-value">値・型番</label><div class="rf" contenteditable="true" role="textbox" aria-multiline="true" id="f-value" data-f="value" data-ph="例：20k、0.1µF">${richHTML(c.value)}</div>
+      <div class="row">${['Ω','k','µ','m','F','V','−'].map(ch=>`<button class="chip" data-act="ins" data-ch="${ch}" tabindex="-1">${ch}</button>`).join('')}${RICH_CHIPS}</div></div>`;
+    if(c.type==='opamp') h+=`<div class="field" data-id="${c.id}"><label for="f-unit">TL082 のどちらの回路か（ピン番号）</label>
+      <select id="f-unit" data-f="unit"><option value="1"${c.unit==='1'?' selected':''}>(1) 側：2 − ／ 3 + ／ 1 出力</option><option value="2"${c.unit==='2'?' selected':''}>(2) 側：6 − ／ 5 + ／ 7 出力</option><option value=""${!c.unit?' selected':''}>ピン番号を描かない</option></select>
+      ${chk('f-sup','supply',c.supply,'電源ピン（8：+12V、4：−12V）を描く')}</div>`;
+    if(c.type==='regulator') h+=`<div class="field" data-id="${c.id}"><span class="lbl">向き（G 端子の位置）</span>
+      <div class="actions"><button class="btn" data-act="reg7812">7812（G が下）</button><button class="btn" data-act="reg7912">7912（G が上）</button></div></div>`;
+    if(d.pinText) h+=`<div class="field" data-id="${c.id}"><span class="lbl">端子の文字（記号に書かれている文字）</span>
+      <div class="pt-grid">${d.pinText.map(([k,def,lab])=>`<label for="f-pl-${k}">${lab}</label><div class="rf one" contenteditable="true" role="textbox" id="f-pl-${k}" data-f="pl:${k}">${richHTML(c.pl&&c.pl[k]!=null?c.pl[k]:def)}</div>`).join('')}</div>
+      ${c.pl?`<button class="btn" data-act="resetpins" style="border:1px solid var(--line);background:var(--paper);align-self:flex-start">元の文字に戻す</button>`:''}</div>`;
+    if(c.type==='inverter') h+=`<div class="field" data-id="${c.id}"><span class="lbl">ピン番号（4069）</span>
+      <div class="row"><input type="text" id="f-pin-in" data-f="pinIn" value="${esc(c.pinIn)}" aria-label="入力ピン" style="width:4.5em">→<input type="text" id="f-pin-out" data-f="pinOut" value="${esc(c.pinOut)}" aria-label="出力ピン" style="width:4.5em"></div>
+      <div class="row">${[['1','2'],['3','4'],['5','6'],['9','8'],['11','10'],['13','12']].map(([a,b])=>`<button class="chip" data-act="pins" data-a="${a}" data-b="${b}">${a}→${b}</button>`).join('')}</div></div>`;
+    h+=`<div class="field" data-id="${c.id}"><label for="f-sc">大きさ</label><select id="f-sc" data-f="sc">${SIZES.map(([v,n])=>`<option value="${v}"${v==(c.sc||1)?' selected':''}>${n}</option>`).join('')}</select></div>`;
+    h+=`<div class="field" data-id="${c.id}"><span class="lbl">表示</span>
+      ${chk('f-sr','showRef',c.showRef,'部品番号・名前を表示')}${chk('f-sv','showValue',c.showValue,'値・型番を表示')}</div>
+    <div class="actions"><button class="btn" data-act="rotate">90°回転</button><button class="btn" data-act="mirror">左右反転</button><button class="btn" data-act="flipv">上下反転</button>
+      <button class="btn" data-act="resetlabel">ラベル位置を戻す</button><button class="btn" data-act="selsame">同じ種類をすべて選ぶ</button><button class="btn warn" data-act="delete">削除</button></div>
+    <p class="note">ラベルは配線や部品を避ける位置に自動で置かれます。ドラッグで動かすと、その位置に固定されます（「ラベル位置を戻す」で自動に戻ります）。</p>`;
+  } else if(ids.length===1 && findT(ids[0])){
+    const t=findT(ids[0]);
+    h=`<h2>文字</h2>
+    <div class="field" data-id="${t.id}"><label for="f-text">内容</label><div class="rf tall" contenteditable="true" role="textbox" aria-multiline="true" id="f-text" data-f="text">${richHTML(t.text)}</div><div class="row">${RICH_CHIPS}</div></div>
+    <div class="field" data-id="${t.id}"><label for="f-size">大きさ</label><select id="f-size" data-f="size">${withCur([8,9,10,11,12,14,16,20,24],t.size).map(n=>`<option value="${n}"${n==t.size?' selected':''}>${n}</option>`).join('')}</select></div>
+    <div class="actions"><button class="btn warn" data-act="delete">削除</button></div>`;
+  } else if(ids.length===1 && findD(ids[0])){
+    const d=findD(ids[0]);
+    h=`<h2>${d.open?'白丸（端子）':'黒丸（接続点）'}</h2>
+    <div class="actions"><button class="btn" data-act="dotflip">${d.open?'黒丸にする':'白丸にする'}</button><button class="btn warn" data-act="delete">削除</button></div>
+    <p class="note">J（黒丸）や O（白丸）で、クリックした所にすぐ置けます。</p>`;
+  } else if(ids.length===1 && findR(ids[0])){
+    const r=findR(ids[0]);
+    h=`<h2>破線の枠</h2>
+    <div class="row" data-id="${r.id}">
+      <div class="field" style="flex:1"><label for="f-rw">幅（マス）</label><input type="number" min="1" id="f-rw" data-f="w" value="${r.w/GRID}"></div>
+      <div class="field" style="flex:1"><label for="f-rh">高さ（マス）</label><input type="number" min="1" id="f-rh" data-f="h" value="${r.h/GRID}"></div></div>
+    <p class="note">枠の線をクリックすると選択できます。名前は「文字」ツールで近くに書いてください。</p>
+    <div class="actions"><button class="btn warn" data-act="delete">削除</button></div>`;
+  } else if(ids.length===1 && findW(ids[0])){
+    const w=findW(ids[0]);
+    h=`<h2>配線<small>長さ ${Math.round(Math.hypot(w.x2-w.x1,w.y2-w.y1)/GRID)} マス</small></h2>
+    <div class="field"><span class="lbl">線の種類</span><div class="row"><button class="chip${w.dash?'':' on'}" data-act="wdash:0">実線</button><button class="chip${w.dash?' on':''}" data-act="wdash:1">点線</button></div></div>
+    <p class="note">端をつなげ直すときは、削除してから W キーで引き直してください。点線は「ここにつなぎ替える」などの説明に使えます。</p>
+    <div class="actions"><button class="btn warn" data-act="delete">削除</button></div>`;
+  } else if(ids.length>1){
+    const cs=ids.map(findC).filter(Boolean), same=cs.length&&cs.every(c=>c.value===cs[0].value);
+    h=`<h2>${ids.length} 個を選択中</h2>
+    ${cs.length?`<div class="field" data-id="__multi"><label for="f-mval">値・型番をまとめて変える（${cs.length} 個）</label><div class="rf" contenteditable="true" role="textbox" aria-multiline="true" id="f-mval" data-f="mval" data-ph="値がばらばらです。入力すると全部この値になります">${same?richHTML(cs[0].value):''}</div><div class="row">${['Ω','k','µ'].map(ch=>`<button class="chip" data-act="ins" data-ch="${ch}" tabindex="-1">${ch}</button>`).join('')}${RICH_CHIPS}</div></div>
+    <div class="field" data-id="__multi"><label for="f-mref">番号・名前をまとめて変える</label><div class="rf one" contenteditable="true" role="textbox" id="f-mref" data-f="mref" data-ph="例：抵抗（入力すると全部この名前になり、表示されます）">${cs.every(c=>c.ref===cs[0].ref)?richHTML(cs[0].ref):''}</div></div>
+    <div class="field"><span class="lbl">表示をまとめて変える</span><div class="actions"><button class="btn" data-act="mshow:value:1">値を表示</button><button class="btn" data-act="mshow:value:0">値を隠す</button><button class="btn" data-act="mshow:ref:1">番号を表示</button><button class="btn" data-act="mshow:ref:0">番号を隠す</button></div></div>`:''}
+    ${ids.some(id=>findC(id))?`<div class="field" data-id="__multi"><label for="f-msc">部品の大きさをまとめて変える</label><select id="f-msc" data-f="msc"><option value="">選んでください</option>${SIZES.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></div>`:''}
+    ${ids.some(id=>findW(id))?`<div class="field"><span class="lbl">選んだ配線の線の種類</span><div class="row"><button class="chip" data-act="wdash:0">実線にする</button><button class="chip" data-act="wdash:1">点線にする</button></div></div>`:''}
+    ${SCALE_UI('選んだ部分の大きさ', '選んだ部品・配線・文字・枠をまとめて拡大・縮小します。つながっている配線の端も一緒に動きます。')}
+    <div class="actions"><button class="btn" data-act="rotate">90°回転</button><button class="btn" data-act="dup">複製</button><button class="btn" data-act="renum">番号を振り直す</button><button class="btn warn" data-act="delete">削除</button></div>
+    <p class="note">ドラッグでまとめて移動できます。つながっている配線の端も一緒に動きます。</p>`;
+  } else {
+    const st=doc.settings;
+    h=`<h2>図面の設定</h2>
+    <p class="note">最初は JIS C 0617（IEC 60617）の記号です。抵抗のギザギザ（旧 JIS・米国式）なども選べます。</p>
+    <div class="field"><span class="lbl">抵抗</span>
+      <div class="seg">${radio('f-rs','resStyle','jis',st.resStyle,'長方形（JIS/IEC）')}${radio('f-rs','resStyle','zigzag',st.resStyle,'ギザギザ')}</div></div>
+    <div class="field"><span class="lbl">接地</span>
+      <div class="seg">${radio('f-gnd','gnd','lines',st.gnd,'3本線（接地）')}${radio('f-gnd','gnd','hatch',st.gnd,'斜線（フレーム接地）')}</div></div>
+    ${chk('f-trc','trCircle',st.trCircle,'トランジスタを丸で囲む')}
+    ${chk('f-halo','halo',st.halo,'文字のまわりを白く抜く（線と重なっても読める）')}
+    ${chk('f-autodots','autoDots',st.autoDots!==false,'線が枝分かれする所に黒丸を自動で付ける')}
+    ${(doc.noDots||[]).length?`<button class="btn" data-act="restoredots" style="border:1px solid var(--line);background:var(--paper);align-self:flex-start">消した自動の黒丸を元に戻す（${doc.noDots.length} 個）</button>`:''}
+    <div class="field"><label for="f-stroke">線の太さ</label><select id="f-stroke" data-f="stroke">${[[1.2,'細い'],[1.6,'標準'],[2,'やや太い'],[2.5,'太い'],...([1.2,1.6,2,2.5].includes(+st.stroke)?[]:[[st.stroke,'今の太さ（'+st.stroke+'）']])].sort((a,b)=>a[0]-b[0]).map(([v,n])=>`<option value="${v}"${v==st.stroke?' selected':''}>${n}</option>`).join('')}</select></div>
+    <div class="field"><label for="f-font">ラベルの文字サイズ</label><select id="f-font" data-f="font">${withCur([9,10,11,12,13,14,16],st.font).map(n=>`<option value="${n}"${n==st.font?' selected':''}>${n}</option>`).join('')}</select></div>
+    ${chk('f-grid','grid',prefs.grid,'方眼を表示（書き出しには入りません）')}
+    <div class="field"><span class="lbl">部品番号（R1、C2 など）</span><div class="actions"><button class="btn" data-act="renum">左上から順に振り直す</button></div></div>
+    ${SCALE_UI('図全体の大きさ（部品・配線・文字・線の太さをまとめて）', '部品などを選んでから使うと、選んだ部分だけの大きさが変わります。')}
+    <hr>
+    <dl class="keys">
+      <dt>V</dt><dd>選択・移動</dd><dt>W</dt><dd>配線を引く</dd><dt>T</dt><dd>文字を置く</dd><dt>B</dt><dd>破線の枠</dd><dt>E</dt><dd>消しゴム</dd><dt>J / O</dt><dd>黒丸・白丸</dd>
+      <dt>R / X / Y</dt><dd>回転・左右反転・上下反転</dd><dt>Del</dt><dd>削除</dd><dt>Ctrl+C/V</dt><dd>コピー・貼り付け</dd>
+      <dt>?</dt><dd>使い方を開く</dd><dt>Ctrl+D</dt><dd>複製</dd><dt>Ctrl+Z/Y</dt><dd>元に戻す・やり直し</dd><dt>F</dt><dd>全体を表示</dd><dt>Esc</dt><dd>中断・選択解除</dd>
+    </dl>
+    <p class="note">図面は自動でこのブラウザに保存されます。別の端末で続けるときは「保存」でファイルにしてください。</p>`;
+  }
+  if(!popOpen && (sel.size || tool==='select')) h+=`<div class="okbar"><button class="btn primary" data-act="okpanel">決定</button></div>`;
+  el.innerHTML=h;
+}
+const insp=$('#insp');
+let popOpen=false, popBefore=null, popUndoLen=0;
+for(const el of [insp,$('#pop-body')]){
+  el.addEventListener('focusin',e=>{ if(e.target.dataset.f) pending=snapshot(); });
+  el.addEventListener('input',e=>{ if(e.target.classList.contains('short')) e.target.rows=e.target.value.split('\n').length; applyField(e.target,false); });
+  el.addEventListener('change',e=>applyField(e.target,true));
+  el.addEventListener('focusout',e=>{ if(e.target.isContentEditable) applyField(e.target,true); });
+  el.addEventListener('keydown',e=>{ const t=e.target; if(!t.isContentEditable) return;
+    if(e.isComposing||e.keyCode===229) return;
+    if(richKeys(e,t)) return;
+    if(e.key==='Enter'){ e.preventDefault(); if(t.classList.contains('one')||e.ctrlKey||e.metaKey) t.blur(); else document.execCommand('insertLineBreak'); } });
+  el.addEventListener('mousedown',e=>{ if(e.target.closest('.chip')) e.preventDefault(); });
+  el.addEventListener('click',inspClick);
+}
+/* resize a part and drag the ends of wires that were on its pins along with them */
+function keepWires(c,fn){
+  const old=compPins(c); fn(); const nw=compPins(c);
+  for(const w of doc.wires) old.forEach((p,i)=>{ const q=nw[i]; if(!q) return;
+    if(w.x1===p[0]&&w.y1===p[1]){ w.x1=q[0]; w.y1=q[1]; }
+    if(w.x2===p[0]&&w.y2===p[1]){ w.x2=q[0]; w.y2=q[1]; } });
+}
+/* upside-down = mirror left-right + turn 180° (left/right pins stay where they are) */
+function flipSel(){
+  if(tool==='place'){ ghost.mir=!ghost.mir; ghost.rot=(ghost.rot+180)%360; render(); return; }
+  const cs=[...sel].map(findC).filter(Boolean); if(!cs.length) return;
+  checkpoint(); for(const c of cs) keepWires(c,()=>{ c.mir=!c.mir; c.rot=(c.rot+180)%360; c.ls=null; c.lx=0; c.ly=0; }); render(true);
+}
+function resizeComp(c,k){
+  const old=compPins(c); c.sc=k; c.ls=null; c.lx=0; c.ly=0; const nw=compPins(c);
+  for(const w of doc.wires) old.forEach((p,i)=>{ const q=nw[i]; if(!q) return;
+    if(w.x1===p[0]&&w.y1===p[1]){ w.x1=q[0]; w.y1=q[1]; }
+    if(w.x2===p[0]&&w.y2===p[1]){ w.x2=q[0]; w.y2=q[1]; } });
+}
+const RICH_CHIPS=`<button class="chip rich" data-act="sub" tabindex="-1" title="下付き文字（選んだ文字を下付きに）">X<sub>2</sub> 下付き</button><button class="chip rich" data-act="sup" tabindex="-1" title="上付き文字（選んだ文字を上付きに）">X<sup>2</sup> 上付き</button>`;
+const SIZES=[[0.5,'50%（小さく）'],[0.75,'75%'],[1,'100%（標準）'],[1.25,'125%'],[1.5,'150%'],[2,'200%（大きく）']];
+const withCur=(list,v)=>list.includes(+v)?list:[...list,+v].sort((a,b)=>a-b);
+const BOOL_FIELDS = new Set(['showRef','showValue','supply','trCircle','halo','autoDots']);
+function applyField(el,commit){
+  const k=el.dataset.f; if(!k) return;
+  const val = el.isContentEditable ? richMarkup(el) : el.value;
+  if(!pending) pending=snapshot();
+  const before = pending;
+  const id=el.closest('[data-id]')?.dataset.id;
+  const c=id&&findC(id), t=id&&findT(id), r=id&&findR(id);
+  if(k==='dotStyle'){ if(el.checked) setDotStyle(el.value==='1'); return; }
+  if(k==='psize'){ prefs.size=+el.value; try{localStorage.setItem(STORE+'-prefs',JSON.stringify(prefs));}catch(e){} render(); return; }
+  if(k==='msc'){ if(!el.value) return; if(!commit) return; checkpoint(); for(const id of sel){ const x=findC(id); if(x) resizeComp(x,+el.value); } pending=null; render(true); return; }
+  if(k==='grid'){ prefs.grid=el.checked; try{localStorage.setItem(STORE+'-prefs',JSON.stringify(prefs));}catch(e){} updateGrid(); return; }
+  if(el.type==='radio' && !el.checked) return;
+  if(k==='pval'){ rememberValue(placeType,val); return; }
+  if(k==='pref'){ rememberRef(placeType,val.trim()); return; }
+  if(k==='mref'){ for(const id of sel){ const x=findC(id); if(x){ x.ref=val; x.showRef=val!==''; } } }
+  else
+  if(k==='mval'){ for(const id of sel){ const x=findC(id); if(x){ x.value=val; } } if(commit){ const ts=new Set([...sel].map(findC).filter(Boolean).map(x=>x.type)); for(const ty of ts) rememberValue(ty,val); } }
+  else if(c){ if(k==='value'&&commit) rememberValue(c.type,val); if(k==='sc') resizeComp(c,+el.value); else if(k.startsWith('pl:')) c.pl={...(c.pl||{}),[k.slice(3)]:val}; else c[k] = BOOL_FIELDS.has(k) ? el.checked : val; }
+  else if(t){ if(k==='size') t.size=+el.value; else t.text=val; }
+  else if(r){ const v=Math.max(1,Math.round(+el.value||1))*GRID; if(k==='w') r.w=v; else r.h=v; }
+  else {
+    if(BOOL_FIELDS.has(k)) doc.settings[k]=el.checked;
+    else if(k==='resStyle'||k==='gnd') doc.settings[k]=el.value;
+    else doc.settings[k]=+el.value;
+    if(k==='resStyle'||k==='gnd'||k==='trCircle') buildPalette();
+  }
+  render();
+  if(commit){ if(before!==snapshot()){ undoStack.push(before); redoStack=[]; } pending=null; if(document.activeElement===el && el.type!=='checkbox' && el.type!=='radio') pending=snapshot(); }
+}
+function inspClick(e){
+  const b=e.target.closest('[data-act]'); if(!b) return;
+  if(b.dataset.act==='sub'||b.dataset.act==='sup'){
+    const box=b.closest('.insp,.pop-body')||document;
+    const f0=lastRichField&&box.contains(lastRichField)?lastRichField:box.querySelector('[data-f=value],[data-f=text],[data-f=mval],[data-f=pval]');
+    toggleScript(f0,b.dataset.act==='sub'?'_':'^'); return;
+  }
+  if(b.dataset.act==='ins'){
+    const box=b.closest('.insp,.pop-body')||document, inp=box.querySelector('#f-value,#f-mval,#f-pval'); if(!inp) return;
+    if(document.activeElement!==inp){ inp.focus(); caretEnd(inp); }
+    document.execCommand('insertText',false,b.dataset.ch);
+    return;
+  }
+  if(b.dataset.act==='pins'){
+    const c=findC([...sel][0]); if(!c) return;
+    checkpoint(); c.pinIn=b.dataset.a; c.pinOut=b.dataset.b; render(true); return;
+  }
+  act(b.dataset.act);
+}
+
+/* ---------- actions ---------- */
+function selBounds(){
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity; const ext=b=>{x1=Math.min(x1,b.x1);y1=Math.min(y1,b.y1);x2=Math.max(x2,b.x2);y2=Math.max(y2,b.y2);};
+  for(const id of sel){ const c=findC(id),w=findW(id),t=findT(id),r=findR(id);
+    if(c) ext(compBox(c)); if(w) ext(wireBox(w)); if(t) ext({x1:t.x,y1:t.y,x2:t.x,y2:t.y}); if(r) ext(rectBox(r)); const d=findD(id); if(d) ext({x1:d.x,y1:d.y,x2:d.x,y2:d.y}); }
+  return {x1,y1,x2,y2};
+}
+function rotateSel(){
+  if(tool==='place'){ ghost.rot=(ghost.rot+90)%360; render(); return; }
+  if(!sel.size) return;
+  checkpoint();
+  if(sel.size===1 && findC([...sel][0])){ const c=findC([...sel][0]); c.rot=(c.rot+90)%360; c.lx=0;c.ly=0;c.ls=null;c.lg=0; render(true); return; }
+  const b=selBounds(), cx=snapv((b.x1+b.x2)/2), cy=snapv((b.y1+b.y2)/2);
+  const rp=(x,y)=>[cx-(y-cy), cy+(x-cx)];
+  for(const id of sel){ const c=findC(id),w=findW(id),t=findT(id),r=findR(id);
+    if(c){[c.x,c.y]=rp(c.x,c.y); c.rot=(c.rot+90)%360; c.lx=0;c.ly=0;c.ls=null;c.lg=0;}
+    if(w){[w.x1,w.y1]=rp(w.x1,w.y1);[w.x2,w.y2]=rp(w.x2,w.y2);}
+    if(t){[t.x,t.y]=rp(t.x,t.y);}
+    { const d=findD(id); if(d){ [d.x,d.y]=rp(d.x,d.y); } }
+    if(r){ const a=rp(r.x,r.y), z=rp(r.x+r.w,r.y+r.h); r.x=Math.min(a[0],z[0]); r.y=Math.min(a[1],z[1]); r.w=Math.abs(z[0]-a[0]); r.h=Math.abs(z[1]-a[1]); } }
+  render(true);
+}
+function mirrorSel(){
+  if(tool==='place'){ ghost.mir=!ghost.mir; render(); return; }
+  const cs=[...sel].map(findC).filter(Boolean); if(!cs.length) return;
+  checkpoint(); for(const c of cs){ c.mir=!c.mir; } render(true);
+}
+function deleteSel(){
+  if(!sel.size) return; checkpoint();
+  for(const k of ['comps','wires','texts','rects','dots']) doc[k]=doc[k].filter(i=>!sel.has(i.id));
+  sel.clear(); render(true);
+}
+const savePrefs=()=>{ try{localStorage.setItem(STORE+'-prefs',JSON.stringify(prefs));}catch(e){} };
+const placeValue=type=>{ const v=prefs.lastVal&&prefs.lastVal[type]; return v!=null?v:DEFS[type].value; };
+const placeRef=type=>{ const r=prefs.lastRef&&prefs.lastRef[type]; return r?r:nextRef(DEFS[type].prefix); };
+function rememberRef(type,v){ prefs.lastRef={...(prefs.lastRef||{}),[type]:v}; savePrefs(); }
+function rememberValue(type,v){ prefs.lastVal={...(prefs.lastVal||{}),[type]:v}; savePrefs(); }
+/* renumber R1, R2 ... from the top-left, row by row, for every prefix */
+function renumberAll(){
+  const groups={};
+  for(const c of doc.comps){ const p=DEFS[c.type].prefix; if(!p || !new RegExp('^'+p+'\\d*$').test(c.ref||'')) continue; (groups[p]=groups[p]||[]).push(c); }
+  if(!Object.keys(groups).length){ toast('振り直せる部品番号がありません'); return; }
+  checkpoint();
+  for(const [p,list] of Object.entries(groups)){
+    list.sort((a,b)=>Math.round(a.y/40)-Math.round(b.y/40)||a.x-b.x).forEach((c,i)=>{ c.ref=p+(i+1); });
+  }
+  render(true); toast('部品番号を左上から順に振り直しました');
+}
+function nextRef(prefix){
+  if(!prefix) return '';
+  let m=0; const re=new RegExp('^'+prefix+'(\\d+)$');
+  for(const c of doc.comps){ const r=re.exec(c.ref||''); if(r) m=Math.max(m,+r[1]); }
+  return prefix+(m+1);
+}
+function copySel(){
+  if(!sel.size) return false;
+  clip={}; for(const k of ['comps','wires','texts','rects','dots']) clip[k]=doc[k].filter(i=>sel.has(i.id)).map(i=>({...i}));
+  return true;
+}
+function shiftItem(k,i,o){
+  if(k==='wires') return {...i,x1:i.x1+o,y1:i.y1+o,x2:i.x2+o,y2:i.y2+o};
+  return {...i,x:i.x+o,y:i.y+o};
+}
+function paste(){
+  if(!clip) return; checkpoint(); sel.clear(); const o=20, P={comps:'c',wires:'w',texts:'t',rects:'b',dots:'j'};
+  for(const k of Object.keys(P)) for(const i0 of (clip[k]||[])){
+    const i={...shiftItem(k,i0,o),id:newId(P[k])};
+    if(k==='comps'){ const d=DEFS[i.type]; if(d.prefix && new RegExp('^'+d.prefix+'\\d+$').test(i.ref||'')) i.ref=nextRef(d.prefix); }
+    doc[k].push(i); sel.add(i.id);
+  }
+  for(const k of Object.keys(P)) clip[k]=(clip[k]||[]).map(i=>shiftItem(k,i,o));
+  tool='select'; render(true);
+}
+function docBounds(){
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity; const ext=b=>{x1=Math.min(x1,b.x1);y1=Math.min(y1,b.y1);x2=Math.max(x2,b.x2);y2=Math.max(y2,b.y2);};
+  layoutLabels(); for(const c of doc.comps){ ext(compBox(c)); const li=labelInfo(c); if(li) ext(li.box); }
+  for(const w of doc.wires) ext(wireBox(w));
+  for(const t of doc.texts) ext(dispTextBox(t));
+  for(const r of doc.rects) ext(rectBox(r));
+  for(const d of doc.dots) ext({x1:d.x-3,y1:d.y-3,x2:d.x+3,y2:d.y+3});
+  if(!isFinite(x1)) return null;
+  const pad=doc.settings.stroke+3; return {x1:x1-pad,y1:y1-pad,x2:x2+pad,y2:y2+pad};
+}
+function fit(){
+  const r=stage.getBoundingClientRect(), b=docBounds();
+  if(!b){ view={x:r.width/2,y:r.height/2,z:2}; render(); return; }
+  const w=b.x2-b.x1, h=b.y2-b.y1;
+  view.z=Math.max(.4,Math.min(4,Math.min((r.width-60)/w,(r.height-60)/h)));
+  view.x=r.width/2-(b.x1+w/2)*view.z; view.y=r.height/2-(b.y1+h/2)*view.z; render();
+}
+function zoomBy(k,cx,cy){
+  const r=stage.getBoundingClientRect(); if(cx==null){ cx=r.width/2; cy=r.height/2; }
+  const z=Math.max(.4,Math.min(8,view.z*k));
+  view.x=cx-(cx-view.x)*z/view.z; view.y=cy-(cy-view.y)*z/view.z; view.z=z; render();
+}
+/* make the whole drawing bigger or smaller: parts, wires, text, frames and line width together */
+/* 何も選んでいなければ図全体（文字の大きさ・線の太さも）、選んでいれば選んだ部分だけを k 倍にする。
+   つながっている配線の端は一緒に動く */
+function scaleBy(k){
+  if(!(k>0) || Math.abs(k-1)<1e-9) return;
+  if(inline) closeInline(true);
+  const only = sel.size>0;
+  const b = only ? selBounds() : docBounds();
+  if(!b || !isFinite(b.x1)) return;
+  checkpoint();
+  const cx=snapv((b.x1+b.x2)/2), cy=snapv((b.y1+b.y2)/2), sx=x=>f(cx+(x-cx)*k), sy=y=>f(cy+(y-cy)*k);
+  const inS = it => !only || sel.has(it.id), key=(x,y)=>x+','+y, moved=new Map();
+  for(const c of doc.comps) if(inS(c)){
+    const old=compPins(c);
+    c.x=sx(c.x); c.y=sy(c.y); c.sc=f((c.sc||1)*k); c.lx=f((c.lx||0)*k); c.ly=f((c.ly||0)*k);
+    compPins(c).forEach((q,n)=>{ if(old[n]) moved.set(key(old[n][0],old[n][1]), q); });
+  }
+  for(const w of doc.wires) if(inS(w)){
+    moved.set(key(w.x1,w.y1),[sx(w.x1),sy(w.y1)]); moved.set(key(w.x2,w.y2),[sx(w.x2),sy(w.y2)]);
+    w.x1=sx(w.x1); w.y1=sy(w.y1); w.x2=sx(w.x2); w.y2=sy(w.y2);
+  }
+  for(const d of doc.dots) if(inS(d)){ moved.set(key(d.x,d.y),[sx(d.x),sy(d.y)]); d.x=sx(d.x); d.y=sy(d.y); }
+  if(only){
+    for(const w of doc.wires){ if(sel.has(w.id)) continue;
+      const a=moved.get(key(w.x1,w.y1)); if(a){ w.x1=a[0]; w.y1=a[1]; }
+      const z=moved.get(key(w.x2,w.y2)); if(z){ w.x2=z[0]; w.y2=z[1]; } }
+    for(const d of doc.dots){ if(sel.has(d.id)) continue; const a=moved.get(key(d.x,d.y)); if(a){ d.x=a[0]; d.y=a[1]; } }
+  }
+  for(const t of doc.texts) if(inS(t)){ t.x=sx(t.x); t.y=sy(t.y); t.size=f(t.size*k); }
+  for(const r of doc.rects) if(inS(r)){ r.x=sx(r.x); r.y=sy(r.y); r.w=f(r.w*k); r.h=f(r.h*k); }
+  if(!only){
+    doc.settings.font=f(doc.settings.font*k);
+    doc.settings.stroke=f(Math.max(.6,Math.min(5,doc.settings.stroke*k)));
+  }
+  render(true); if(!only) fit();
+  toast(`${only?'選んだ部分':'図全体'}を ${Math.round(k*100)}% にしました（Ctrl+Z で戻せます）`);
+}
+const scaleAll = scaleBy;
+const SCALE_UI = (title, note) => `<div class="field"><span class="lbl">${title}</span>
+  <div class="scl">${[50,80,90,110,125,150,200].map(p=>`<button class="chip" data-act="scale:${p/100}">${p}%</button>`).join('')}</div>
+  <div class="scl-in"><input type="number" id="f-scalepct" min="10" max="1000" step="5" value="100" aria-label="倍率（%）">%<button class="btn" data-act="scalecustom">この倍率にする</button></div>
+  ${note?`<p class="note">${note}</p>`:''}</div>`;
+/* ---------- eraser ---------- */
+let eraseHover=null;
+function eraseAt(w){
+  const h=hitTest(w); if(!h) return false;
+  if(h.kind==='label'){
+    const c=findC(h.id), li=labelInfo(c); if(!c||!li) return false;
+    const fields=[]; if(c.showRef&&c.ref) fields.push('showRef'); if(c.showValue&&c.value) fields.push('showValue');
+    const i=Math.max(0,Math.min(fields.length-1,Math.floor((w.y-li.box.y1)/li.lh)));
+    c[fields[i]]=false;
+  } else if(h.kind==='autodot'){
+    doc.noDots=[...(doc.noDots||[]),h.id];
+  } else {
+    const key={comp:'comps',wire:'wires',text:'texts',rect:'rects',dot:'dots'}[h.kind];
+    doc[key]=doc[key].filter(i=>i.id!==h.id); sel.delete(h.id);
+  }
+  return true;
+}
+/* ---------- right-click settings ---------- */
+function openPop(cx,cy){
+  if(inline) closeInline(true);
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  popOpen=true; popBefore=snapshot(); popUndoLen=undoStack.length; pending=null;
+  const p=$('#pop'); p.hidden=false; render(true);
+  const r=p.getBoundingClientRect(), W=innerWidth, H=innerHeight;
+  p.style.left=Math.max(12,Math.min(cx+6,W-r.width-12))+'px';
+  p.style.top=Math.max(12,Math.min(cy+6,H-r.height-12))+'px';
+  const first=p.querySelector('.rf,textarea,input[type=text],input[type=number],select'); if(first){ first.focus(); if(first.isContentEditable) caretEnd(first); }
+}
+function closePop(ok){
+  if(!popOpen) return;
+  if(document.activeElement && $('#pop').contains(document.activeElement)) document.activeElement.blur();
+  popOpen=false; $('#pop').hidden=true; pending=null;
+  if(!ok && snapshot()!==popBefore){ doc=JSON.parse(popBefore); undoStack.length=popUndoLen; syncNid(); buildPalette(); sel=new Set([...sel].filter(exists)); }
+  if(ok && snapshot()!==popBefore) toast('決定しました');
+  render(true);
+}
+$('#pop').addEventListener('click',e=>{ const b=e.target.closest('[data-pop]'); if(b) closePop(b.dataset.pop==='ok'); });
+document.addEventListener('pointerdown',e=>{ if(popOpen && !$('#pop').contains(e.target)) closePop(true); },true);
+/* ---------- Word-like rich text fields ----------
+   Fields are contenteditable; what is stored is still the short markup (_{..} / ^{..}). */
+function richHTML(markup){
+  return String(markup??'').split('\n').map(line=>richParse(line).map(g=>g.k<0?`<sub>${esc(g.t)}</sub>`:g.k>0?`<sup>${esc(g.t)}</sup>`:esc(g.t)).join('')).join('<br>');
+}
+function richMarkup(root){
+  const ser=(node,inScript)=>{ let s='';
+    for(const ch of node.childNodes){
+      if(ch.nodeType===3){ let t=ch.data.replace(/\u00a0/g,' '); t = inScript ? t.replace(/[{}]/g,'') : t.replace(/[_^]/g,m=>'\\'+m); s+=t; }
+      else if(ch.nodeType===1){
+        const tg=ch.tagName, va=(ch.style&&ch.style.verticalAlign)||'';
+        const kind = tg==='SUB'||va==='sub' ? '_' : tg==='SUP'||va==='super' ? '^' : '';
+        if(tg==='BR') s+='\n';
+        else if(kind){ const inner=ser(ch,true).replace(/\n/g,''); s += inScript ? inner : inner ? kind+'{'+inner+'}' : ''; }
+        else if(tg==='DIV'||tg==='P'){ if(s && !s.endsWith('\n')) s+='\n'; s+=ser(ch,inScript); }
+        else s+=ser(ch,inScript);
+      } }
+    return s; };
+  let out=ser(root,false);
+  if(root.lastChild && root.lastChild.nodeName==='BR') out=out.replace(/\n$/,'');
+  return out;
+}
+function setRich(el,markup){ el.innerHTML=richHTML(markup); }
+function caretEnd(el){ const r=document.createRange(); r.selectNodeContents(el); r.collapse(false); const s=getSelection(); s.removeAllRanges(); s.addRange(r); }
+function selectAllIn(el){ const r=document.createRange(); r.selectNodeContents(el); const s=getSelection(); s.removeAllRanges(); s.addRange(r); }
+/* toggle like Word: selected text becomes sub/superscript, or the next characters typed do */
+function toggleScript(el,mark){
+  if(!el) return;
+  if(document.activeElement!==el){ el.focus(); caretEnd(el); }
+  const other = mark==='_' ? 'superscript' : 'subscript', cmd = mark==='_' ? 'subscript' : 'superscript';
+  try{ if(document.queryCommandState(other)) document.execCommand(other); document.execCommand(cmd); }catch(_){}
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  updateScriptButtons();
+}
+function updateScriptButtons(){
+  let sub=false, sup=false; const a=document.activeElement;
+  if(a && a.isContentEditable){ try{ sub=document.queryCommandState('subscript'); sup=document.queryCommandState('superscript'); }catch(_){} }
+  for(const b of document.querySelectorAll('[data-act=sub],[data-rich="_"]')) b.classList.toggle('on',sub);
+  for(const b of document.querySelectorAll('[data-act=sup],[data-rich="^"]')) b.classList.toggle('on',sup);
+}
+document.addEventListener('selectionchange',updateScriptButtons);
+/* shared keys for every rich field: Word shortcuts, plain-text paste */
+function richKeys(e,el){
+  const m=e.ctrlKey||e.metaKey;
+  if(m && (e.code==='Equal'||e.key==='='||e.key==='+'||e.key==='~')){ e.preventDefault(); toggleScript(el, e.shiftKey||e.key==='+'||e.key==='~'?'^':'_'); return true; }
+  if(m && (e.key==='ArrowDown'||e.key==='ArrowUp')){ e.preventDefault(); toggleScript(el,e.key==='ArrowDown'?'_':'^'); return true; }
+  return false;
+}
+document.addEventListener('paste',e=>{ const t=e.target.closest&&e.target.closest('[contenteditable]'); if(!t) return;
+  e.preventDefault(); const txt=(e.clipboardData||window.clipboardData).getData('text/plain'); document.execCommand('insertText',false,txt); });
+/* wrap the selection in a text box with _{ } or ^{ } */
+function wrapRich(el,mark){
+  if(!el) return false;
+  const v=el.value, st=el.selectionStart??v.length, en=el.selectionEnd??st, sel=v.slice(st,en);
+  const ins=mark+'{'+sel+'}';
+  el.value=v.slice(0,st)+ins+v.slice(en);
+  const p = sel ? st+ins.length : st+2;
+  el.focus(); el.setSelectionRange(p,p);
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  return true;
+}
+let lastRichField=null;
+document.addEventListener('focusin',e=>{ const t=e.target; if(t.matches&&t.matches('#ied,[data-f=ref],[data-f=value],[data-f=text],[data-f=mval],[data-f=pval],[data-f=mref],[data-f=pref],[data-f^="pl:"]')) lastRichField=t; updateScriptButtons(); });
+let newArmed=0;
+function act(a){
+  if(a.startsWith('wdash:')){
+    const on=a.endsWith('1'), ws=[...sel].map(findW).filter(Boolean); if(!ws.length) return;
+    checkpoint(); for(const w of ws){ if(on) w.dash=true; else delete w.dash; } render(true);
+    toast(on?'配線を点線にしました':'配線を実線にしました'); return;
+  }
+  if(a.startsWith('scale:')){ scaleBy(+a.slice(6)); return; }
+  if(a==='scalecustom'){
+    const box=document.querySelector('#pop:not([hidden]) #f-scalepct')||$('#insp #f-scalepct'), v=+(box&&box.value);
+    if(!(v>=10 && v<=1000)){ toast('倍率は 10〜1000 の数で入力してください'); return; }
+    scaleBy(v/100); return;
+  }
+  if(a.startsWith('mshow:')){ const [,f0,on]=a.split(':'); checkpoint(); for(const id of sel){ const x=findC(id); if(x) x[f0==='ref'?'showRef':'showValue']=on==='1'; } render(true); return; }
+  switch(a){
+    case 'rotate': rotateSel(); break;
+    case 'mirror': mirrorSel(); break;
+    case 'flipv': flipSel(); break;
+    case 'restoredots': checkpoint(); doc.noDots=[]; render(true); break;
+    case 'renum': renumberAll(); break;
+    case 'selsame': { const c=findC([...sel][0]); if(c){ sel=new Set(doc.comps.filter(x=>x.type===c.type).map(x=>x.id)); render(true); toast(`${DEFS[c.type].name}を ${sel.size} 個選びました。右の欄でまとめて変えられます`); } break; }
+    case 'resetpins': { const c=findC([...sel][0]); if(c&&c.pl){ checkpoint(); delete c.pl; render(true); } break; }
+    case 'reg7812': case 'reg7912': { const c=findC([...sel][0]); if(!c) break; checkpoint();
+      const neg=a==='reg7912';
+      keepWires(c,()=>{ c.value=neg?'7912':'7812'; c.rot=neg?180:0; c.mir=neg; c.sc=c.sc||1; c.ls=null; c.lx=0; c.ly=0; });
+      render(true); toast(neg?'7912（G が上、I が左・O が右）にしました':'7812（G が下、I が左・O が右）にしました'); break; }
+    case 'delete': deleteSel(); if(popOpen){ popOpen=false; $('#pop').hidden=true; render(true); } break;
+    case 'okpanel': { if(document.activeElement&&insp.contains(document.activeElement)) document.activeElement.blur(); pending=null; sel.clear(); insp.classList.remove('open'); render(true); toast('決定しました'); break; }
+    case 'undo': undo(); break;
+    case 'redo': redo(); break;
+    case 'fit': fit(); break;
+    case 'dup': if(copySel()) paste(); break;
+    case 'resetlabel': { const c=findC([...sel][0]); if(c){ checkpoint(); c.lx=0;c.ly=0;c.ls=null;c.lg=0; render(); } break; }
+    case 'new': {
+      const b=$('#btn-new'), lab=b.querySelector('.nl');
+      if(!doc.comps.length&&!doc.wires.length&&!doc.texts.length&&!doc.rects.length&&!doc.dots.length){ toast('図面はもう空です'); break; }
+      if(!newArmed){ lab.textContent='もう一度押すと全部消えます'; b.classList.add('armed'); newArmed=setTimeout(()=>{newArmed=0;lab.textContent='全削除';b.classList.remove('armed');},3500); break; }
+      clearTimeout(newArmed); newArmed=0; lab.textContent='全削除'; b.classList.remove('armed');
+      checkpoint(); doc=emptyDoc(doc.settings); sel.clear(); syncNid(); setTool('select'); fit(); toast('この回路を全部消しました（Ctrl+Z で戻せます）'); break;
+    }
+    case 'open': $('#file').click(); break;
+    case 'save': openSave(); break;
+    case 'export': openExport(); break;
+    case 'insp': insp.classList.toggle('open'); break;
+    case 'help': openHelp(); break;
+    case 'zoomin': zoomBy(1.25); break;
+    case 'zoomout': zoomBy(0.8); break;
+    case 'zoom100': zoomBy(1/view.z); break;
+    case 'scaleup': scaleBy(1.25); break;
+    case 'scaledown': scaleBy(0.8); break;
+    case 'dotflip': { const d=findD([...sel][0]); if(d){ checkpoint(); d.open=!d.open; render(true); } break; }
+  }
+}
+document.querySelector('.zoombar').addEventListener('click',e=>{ const b=e.target.closest('[data-act]'); if(b) act(b.dataset.act); });
+document.querySelector('.top').addEventListener('click',e=>{
+  const t=e.target.closest('[data-tool]'); if(t){ setTool(t.dataset.tool); return; }
+  const b=e.target.closest('[data-act]'); if(b) act(b.dataset.act);
+});
+
+/* ---------- pointer interaction ---------- */
+function toWorld(e){ const r=svg.getBoundingClientRect(); return {x:(e.clientX-r.left-view.x)/view.z, y:(e.clientY-r.top-view.y)/view.z}; }
+function hitTest(p){
+  const tol=6/view.z, inB=(b,m=0)=>p.x>=b.x1-m&&p.x<=b.x2+m&&p.y>=b.y1-m&&p.y<=b.y2+m;
+  for(const d of doc.dots) if(Math.hypot(p.x-d.x,p.y-d.y)<Math.max(4,7/view.z)) return {kind:'dot',id:d.id};
+  if(tool==='erase') for(const [x,y] of junctions()) if(Math.hypot(p.x-x,p.y-y)<Math.max(4,7/view.z)) return {kind:'autodot',id:x+','+y};
+  for(let i=doc.texts.length-1;i>=0;i--) if(inB(dispTextBox(doc.texts[i]),2)) return {kind:'text',id:doc.texts[i].id};
+  for(let i=doc.comps.length-1;i>=0;i--){ const li=labelInfo(doc.comps[i]); if(li && inB(li.box,1)) return {kind:'label',id:doc.comps[i].id}; }
+  for(let i=doc.comps.length-1;i>=0;i--) if(inB(compBox(doc.comps[i]),2)) return {kind:'comp',id:doc.comps[i].id};
+  let best=null, bd=tol; for(const w of doc.wires){ const d=segDist(p.x,p.y,w); if(d<bd){bd=d;best=w;} }
+  if(best) return {kind:'wire',id:best.id};
+  for(let i=doc.rects.length-1;i>=0;i--){ const r=doc.rects[i], x2=r.x+r.w, y2=r.y+r.h;
+    const edges=[{x1:r.x,y1:r.y,x2,y2:r.y},{x1:x2,y1:r.y,x2,y2},{x1:r.x,y1:y2,x2,y2},{x1:r.x,y1:r.y,x2:r.x,y2}];
+    if(edges.some(e=>segDist(p.x,p.y,e)<tol)) return {kind:'rect',id:r.id}; }
+  return null;
+}
+function lPath(a,b){
+  if(a.x===b.x||a.y===b.y) return [b];
+  return Math.abs(b.x-a.x)>=Math.abs(b.y-a.y) ? [{x:b.x,y:a.y},b] : [{x:a.x,y:b.y},b];
+}
+function wireClick(p){
+  if(!wireRun){ wireRun={pts:[p],cp:false}; render(); return; }
+  const last=wireRun.pts[wireRun.pts.length-1];
+  if(p.x===last.x && p.y===last.y){ wireRun=null; render(); return; }
+  const done=connectable(p);
+  if(!wireRun.cp){ checkpoint(); wireRun.cp=true; }
+  let a=last; for(const q of lPath(last,p)){ doc.wires.push({id:newId('w'),x1:a.x,y1:a.y,x2:q.x,y2:q.y}); a=q; }
+  wireRun.pts.push(p);
+  if(done) wireRun=null;
+  render();
+}
+function startMove(start){
+  const orig={comps:{},wires:{},texts:{},rects:{},dots:{}}, pts=new Set();
+  for(const id of sel){ const c=findC(id),w=findW(id),t=findT(id),r=findR(id);
+    if(c){ orig.comps[id]={x:c.x,y:c.y}; for(const q of compPins(c)) pts.add(q[0]+','+q[1]); }
+    if(w){ orig.wires[id]={...w}; pts.add(w.x1+','+w.y1); pts.add(w.x2+','+w.y2); }
+    if(t) orig.texts[id]={x:t.x,y:t.y};
+    if(r) orig.rects[id]={x:r.x,y:r.y};
+    const d=findD(id); if(d){ orig.dots[id]={x:d.x,y:d.y}; pts.add(d.x+','+d.y); } }
+  const attached=[];
+  for(const w of doc.wires){ if(sel.has(w.id)) continue;
+    const e1=pts.has(w.x1+','+w.y1), e2=pts.has(w.x2+','+w.y2);
+    if(e1||e2) attached.push({id:w.id,o:{...w},e1,e2}); }
+  return {kind:'move',start,orig,attached,moved:false};
+}
+function applyMove(dx,dy){
+  for(const [id,o] of Object.entries(drag.orig.comps)){ const c=findC(id); c.x=o.x+dx; c.y=o.y+dy; }
+  for(const [id,o] of Object.entries(drag.orig.wires)){ const w=findW(id); w.x1=o.x1+dx;w.y1=o.y1+dy;w.x2=o.x2+dx;w.y2=o.y2+dy; }
+  for(const [id,o] of Object.entries(drag.orig.texts)){ const t=findT(id); t.x=o.x+dx; t.y=o.y+dy; }
+  for(const [id,o] of Object.entries(drag.orig.rects)){ const r=findR(id); r.x=o.x+dx; r.y=o.y+dy; }
+  for(const [id,o] of Object.entries(drag.orig.dots)){ const d=findD(id); d.x=o.x+dx; d.y=o.y+dy; }
+  for(const a of drag.attached){ const w=findW(a.id); if(!w) continue;
+    if(a.e1){ w.x1=a.o.x1+dx; w.y1=a.o.y1+dy; } if(a.e2){ w.x2=a.o.x2+dx; w.y2=a.o.y2+dy; } }
+}
+svg.addEventListener('contextmenu',e=>e.preventDefault());
+svg.addEventListener('pointerdown',e=>{
+  svg.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===2){
+    drag=null; const [a,b]=[...pointers.values()];
+    pinch={d:Math.hypot(a.x-b.x,a.y-b.y), mx:(a.x+b.x)/2, my:(a.y+b.y)/2, z:view.z, vx:view.x, vy:view.y};
+    render(); return;
+  }
+  const w=toWorld(e), g=snapP(w); cursor=w; hover=true;
+  if(e.button===1 || spaceDown){ drag={kind:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y}; render(); return; }
+  if(e.button===2){
+    if(tool==='wire'&&wireRun){ wireRun=null; render(); return; }
+    if(tool!=='select'){ setTool('select'); return; }
+    const h=hitTest(w);
+    if(h){ if(!sel.has(h.id)) sel=new Set([h.id]); } else sel.clear();
+    const cx=e.clientX, cy=e.clientY; setTimeout(()=>openPop(cx,cy),0); return;
+  }
+  if(tool==='place'){
+    checkpoint(); const d=DEFS[placeType];
+    const fixedRef=!!(prefs.lastRef&&prefs.lastRef[placeType]);
+    doc.comps.push({id:newId('c'),type:placeType,x:g.x,y:g.y,rot:ghost.rot,mir:ghost.mir,ref:placeRef(placeType),value:placeValue(placeType),
+      showRef:fixedRef||d.showRef!==false,showValue:d.showValue!==false,lx:0,ly:0,sc:prefs.size||1,...(d.defaults||{})});
+    render(); return;
+  }
+  if(tool==='text'){
+    checkpoint(); const t={id:newId('t'),x:g.x,y:g.y,text:'テキスト',size:12}; doc.texts.push(t);
+    tool='select'; sel=new Set([t.id]); render(true);
+    e.preventDefault(); setTimeout(()=>inlineEdit({kind:'text',id:t.id},true),0);
+    return;
+  }
+  if(tool==='dot'){
+    const p=snapPin(w), ex=doc.dots.find(d=>d.x===p.x&&d.y===p.y), pk=p.x+','+p.y;
+    checkpoint();
+    const open=prefs.dotOpen===true;
+    const isAuto=!ex && !open && junctions().some(([x,y])=>x===p.x&&y===p.y);
+    const wasOff=!ex && !open && (doc.noDots||[]).includes(pk);
+    if(isAuto){ doc.noDots=[...(doc.noDots||[]),pk]; toast('自動の黒丸を消しました（同じ所をもう一度クリックで戻ります）'); }
+    else if(wasOff){ doc.noDots=doc.noDots.filter(k=>k!==pk); }
+    else if(ex && !!ex.open===open) doc.dots=doc.dots.filter(d=>d!==ex);
+    else if(ex) ex.open=open;
+    else doc.dots.push({id:newId('j'),x:p.x,y:p.y,open});
+    render(); return;
+  }
+  if(tool==='frame'){ drag={kind:'frame',start:g,cur:g}; render(); return; }
+  if(tool==='erase'){ const before=snapshot(); drag={kind:'erase',before}; if(eraseAt(w)){ eraseHover=null; render(true); } return; }
+  if(tool==='wire'){ wireClick(snapPin(w)); return; }
+  const h=hitTest(w);
+  if(h){
+    if(h.kind==='label'){ const again=sel.size===1&&sel.has(h.id); sel=new Set([h.id]); const c=findC(h.id); const li=labelInfo(c); drag={kind:'label',again,id:h.id,start:w,ox:c.ls?(c.lx||0):0,oy:c.ls?(c.ly||0):0,side:li.side,gap:li.gap,moved:false}; render(); return; }
+    if(e.shiftKey){ sel.has(h.id)?sel.delete(h.id):sel.add(h.id); render(); return; }
+    const again = sel.size===1 && sel.has(h.id) && (h.kind==='text');
+    if(!sel.has(h.id)) sel=new Set([h.id]);
+    drag=startMove(g); drag.again=again; drag.hit=h; drag.w=w; render(); return;
+  }
+  if(e.pointerType==='touch'){ drag={kind:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y,tap:true}; return; }
+  if(!e.shiftKey) sel.clear();
+  drag={kind:'box',start:w,cur:w}; render();
+});
+svg.addEventListener('pointermove',e=>{
+  if(pointers.has(e.pointerId)) pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch && pointers.size>=2){
+    const [a,b]=[...pointers.values()], d=Math.hypot(a.x-b.x,a.y-b.y), r=svg.getBoundingClientRect();
+    const z=Math.max(.4,Math.min(8,pinch.z*d/pinch.d)), mx=(a.x+b.x)/2-r.left, my=(a.y+b.y)/2-r.top;
+    const wx=(pinch.mx-r.left-pinch.vx)/pinch.z, wy=(pinch.my-r.top-pinch.vy)/pinch.z;
+    view.z=z; view.x=mx-wx*z; view.y=my-wy*z; schedule(); return;
+  }
+  const w=toWorld(e); cursor=w; hover=true;
+  const g=snapP(w); $('#st-pos').textContent=`X ${g.x/GRID}  Y ${g.y/GRID}`;
+  if(!drag){ if(tool==='erase'){ const h=hitTest(w); eraseHover=h; } if(tool!=='select') schedule(); return; }
+  if(drag.kind==='erase'){ if(eraseAt(w)){ eraseHover=null; render(true); } return; }
+  if(drag.kind==='pan'){ view.x=drag.vx+e.clientX-drag.sx; view.y=drag.vy+e.clientY-drag.sy; if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>4) drag.tap=false; schedule(); return; }
+  if(drag.kind==='frame'){ drag.cur=g; schedule(); return; }
+  if(drag.kind==='move'){
+    const dx=g.x-drag.start.x, dy=g.y-drag.start.y;
+    if(!drag.moved && (dx||dy)){ checkpoint(); drag.moved=true; }
+    if(drag.moved){ applyMove(dx,dy); schedule(); }
+    return;
+  }
+  if(drag.kind==='label'){
+    const c=findC(drag.id); if(!c) return;
+    const dx=Math.round(w.x-drag.start.x), dy=Math.round(w.y-drag.start.y);
+    if(!drag.moved && (Math.abs(dx)>1||Math.abs(dy)>1)){ checkpoint(); drag.moved=true; c.ls=drag.side; c.lg=drag.gap; }
+    if(drag.moved){ c.lx=drag.ox+dx; c.ly=drag.oy+dy; schedule(); }
+    return;
+  }
+  if(drag.kind==='box'){ drag.cur=w; schedule(); }
+});
+function endPointer(e){
+  pointers.delete(e.pointerId);
+  if(pinch){ if(pointers.size<2) pinch=null; drag=null; return; }
+  if(!drag) return;
+  if(drag.kind==='box'){
+    const a=drag.start,b=drag.cur, x1=Math.min(a.x,b.x),y1=Math.min(a.y,b.y),x2=Math.max(a.x,b.x),y2=Math.max(a.y,b.y), cross=b.x<a.x;
+    if(x2-x1>2||y2-y1>2){
+      const test=bb=> cross ? !(bb.x2<x1||bb.x1>x2||bb.y2<y1||bb.y1>y2) : (bb.x1>=x1&&bb.x2<=x2&&bb.y1>=y1&&bb.y2<=y2);
+      for(const c of doc.comps) if(test(compBox(c))) sel.add(c.id);
+      for(const w of doc.wires) if(test(wireBox(w))) sel.add(w.id);
+      for(const t of doc.texts) if(test(dispTextBox(t))) sel.add(t.id);
+      for(const r of doc.rects) if(test(rectBox(r))) sel.add(r.id);
+      for(const d of doc.dots) if(test({x1:d.x,y1:d.y,x2:d.x,y2:d.y})) sel.add(d.id);
+    }
+  }
+  if(drag.kind==='frame'){
+    const a=drag.start,b=drag.cur, w=Math.abs(b.x-a.x), h=Math.abs(b.y-a.y);
+    if(w>=GRID && h>=GRID){ checkpoint(); const r={id:newId('b'),x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w,h}; doc.rects.push(r); tool='select'; sel=new Set([r.id]); drag=null; render(true); return; }
+  }
+  if(drag.kind==='erase'){ if(snapshot()!==drag.before){ undoStack.push(drag.before); if(undoStack.length>200) undoStack.shift(); redoStack=[]; } drag=null; render(); return; }
+  if(drag.kind==='pan' && drag.tap){ sel.clear(); }
+  if(drag.kind==='move' && !drag.moved && drag.again){ const h=drag.hit; drag=null; render(); inlineEdit({kind:'text',id:h.id}); return; }
+  if(drag.kind==='label' && !drag.moved && drag.again){ const d=drag; drag=null; render(); inlineEdit({kind:'label',id:d.id,w:d.start}); return; }
+  drag=null; render();
+}
+svg.addEventListener('pointerup',endPointer);
+svg.addEventListener('pointercancel',endPointer);
+svg.addEventListener('pointerleave',()=>{ if(!drag){ hover=false; eraseHover=null; schedule(); } });
+svg.addEventListener('wheel',e=>{
+  e.preventDefault(); if(inline) closeInline(true);
+  const r=svg.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+  if(e.ctrlKey || (!e.shiftKey && Math.abs(e.deltaX)<1)){
+    const k=Math.exp(-e.deltaY*(e.ctrlKey?.01:.0018)), z=Math.max(.4,Math.min(8,view.z*k));
+    view.x=mx-(mx-view.x)*z/view.z; view.y=my-(my-view.y)*z/view.z; view.z=z;
+  } else { view.x-=e.deltaX; view.y-=e.deltaY; }
+  schedule();
+},{passive:false});
+svg.addEventListener('dblclick',e=>{
+  if(tool!=='select') return;
+  const w=toWorld(e), h=hitTest(w); if(!h) return;
+  if(h.kind==='text') inlineEdit({kind:'text',id:h.id});
+  else if(h.kind==='label') inlineEdit({kind:'label',id:h.id,w});
+  else if(h.kind==='comp'){ const c=findC(h.id); if(labelInfo(c)) inlineEdit({kind:'label',id:h.id,field:c.showValue&&c.value?'value':'ref'}); else { if(matchMedia('(max-width:820px)').matches) insp.classList.add('open'); const inp=$('#f-value'); if(inp){inp.focus();inp.select();} } }
+});
+
+/* ---------- in-place text editing ---------- */
+const ied=$('#ied'); let inline=null;
+function inlineEdit(target,fresh){
+  closeInline(true);
+  let box,val,size,multi;
+  if(target.kind==='text'){
+    const t=findT(target.id); if(!t) return;
+    box=dispTextBox(t); val=t.text; size=t.size; multi=true;
+  } else {
+    const c=findC(target.id), li=c&&labelInfo(c); if(!li) return;
+    const fields=labelFields(c); let line=0, fi=0;
+    if(target.field){ fi=Math.max(0,fields.findIndex(x=>x[0]===target.field)); }
+    else if(target.w){ const L=Math.max(0,Math.floor((target.w.y-li.box.y1)/li.lh)); let acc=0; fi=fields.length-1;
+      for(let i=0;i<fields.length;i++){ if(L<acc+fields[i][1].length){ fi=i; break; } acc+=fields[i][1].length; } }
+    for(let i=0;i<fi;i++) line+=fields[i][1].length;
+    target.field=fields[fi][0];
+    const wmax=Math.max(...fields[fi][1].map(l=>textW(l,li.fs)));
+    box={x1:li.anchor==='middle'?li.x-wmax/2:li.anchor==='end'?li.x-wmax:li.x, y1:li.box.y1+line*li.lh};
+    val=String(c[target.field]); size=li.fs; multi=false;
+  }
+  inline={target,before:snapshot(),orig:val,multi,size};
+  setRich(ied,val); ied.hidden=false; placeInline(box);
+  ied.focus(); if(fresh||!multi) selectAllIn(ied); else caretEnd(ied);
+}
+function placeInline(box){
+  const z=view.z, fs=inline.size*z;
+  ied.style.fontSize=fs+'px';
+  ied.style.left=(box.x1*z+view.x-5)+'px'; ied.style.top=(box.y1*z+view.y-3)+'px';
+  const tip=$('#ied-tip'); tip.hidden=false;
+  $('#ied-tip-t').textContent = (inline.multi ? 'Enter：改行　Ctrl+Enter：確定' : 'Enter：確定　Shift+Enter：改行') + '　Ctrl+=：下付き　Ctrl+Shift+=：上付き';
+  tip.style.left=(box.x1*z+view.x-5)+'px';
+  sizeInline();
+}
+function sizeInline(){
+  const tip=$('#ied-tip'); tip.style.top=(ied.offsetTop+ied.offsetHeight+4)+'px';
+  const maxL=stage.clientWidth-tip.offsetWidth-6; if(tip.offsetLeft>maxL) tip.style.left=Math.max(4,maxL)+'px';
+  if(ied.offsetTop+ied.offsetHeight+tip.offsetHeight+8>stage.clientHeight) tip.style.top=Math.max(4,ied.offsetTop-tip.offsetHeight-4)+'px';
+}
+function applyInline(v,it=inline){
+  const t=it.target;
+  if(t.kind==='text'){ const x=findT(t.id); if(x) x.text=v; }
+  else { const c=findC(t.id); if(c) c[t.field]=v; }
+  render(true);
+}
+function closeInline(commit){
+  if(!inline) return;
+  const it=inline; inline=null; ied.hidden=true; $('#ied-tip').hidden=true;
+  if(!commit) applyInline(it.orig,it);
+  else if(it.target.kind==='text' && !richMarkup(ied).trim()){ checkpoint(); doc.texts=doc.texts.filter(x=>x.id!==it.target.id); sel.clear(); render(true); return; }
+  if(commit && it.target.kind==='label' && it.target.field==='value'){ const c=findC(it.target.id); if(c) rememberValue(c.type,c.value); }
+  if(commit && snapshot()!==it.before){ undoStack.push(it.before); redoStack=[]; }
+  svg.focus?.();
+}
+ied.addEventListener('input',()=>{ if(!inline) return; sizeInline(); applyInline(richMarkup(ied)); });
+ied.addEventListener('keydown',e=>{
+  if(e.isComposing || e.keyCode===229) return;   // 日本語変換中の Enter は確定に使わない
+  if(e.key==='Escape'){ e.preventDefault(); closeInline(false); return; }
+  if(richKeys(e,ied)) return;
+  if(e.key!=='Enter' || !inline) return;
+  e.preventDefault();
+  const done = inline.multi ? (e.ctrlKey||e.metaKey) : !e.shiftKey;
+  if(done) closeInline(true); else document.execCommand('insertLineBreak');
+});
+ied.addEventListener('blur',()=>closeInline(true));
+$('#ied-tip').addEventListener('mousedown',e=>{ if(e.target.closest('[data-rich]')) e.preventDefault(); });
+$('#ied-tip').addEventListener('click',e=>{ const b=e.target.closest('[data-rich]'); if(b) toggleScript(ied,b.dataset.rich); });
+
+const mod0=e=>e.ctrlKey||e.metaKey;
+window.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea'||tag==='select'||e.target.isContentEditable){ if(e.key==='Escape'){ if(popOpen&&$('#pop').contains(e.target)){ closePop(false); return; } e.target.blur(); } return; }
+  if(popOpen && e.key==='Escape'){ e.preventDefault(); closePop(false); return; }
+  if(!$('#savedlg').hidden){ if(e.key==='Escape') closeSave(); return; }
+  if(!$('#shmenu').hidden && e.key==='Escape'){ closeShMenu(); return; }
+  if(!$('#modal').hidden){ if(e.key==='Escape') closeExport(); return; }
+  if(!$('#help').hidden){ if(e.key==='Escape'||e.key==='?') closeHelp(); return; }
+  if(e.key==='?'){ openHelp(); return; }
+  if(!mod0(e) && (e.key==='+'||e.key===';'||e.key==='=')){ zoomBy(1.25); return; }
+  if(!mod0(e) && e.key==='-'){ zoomBy(0.8); return; }
+  const k=e.key.toLowerCase(), mod=e.ctrlKey||e.metaKey;
+  if(mod){
+    if(k==='z'&&!e.shiftKey){ e.preventDefault(); undo(); }
+    else if(k==='y'||(k==='z'&&e.shiftKey)){ e.preventDefault(); redo(); }
+    else if(k==='c'){ if(copySel()){ e.preventDefault(); toast(`${sel.size} 個をコピーしました`); } }
+    else if(k==='x'){ if(copySel()){ e.preventDefault(); deleteSel(); } }
+    else if(k==='v'){ if(clip){ e.preventDefault(); paste(); } }
+    else if(k==='d'){ e.preventDefault(); if(copySel()) paste(); }
+    else if(k==='a'){ e.preventDefault(); tool='select'; sel=new Set([...doc.comps,...doc.wires,...doc.texts,...doc.rects,...doc.dots].map(i=>i.id)); render(); }
+    else if(k==='s'){ e.preventDefault(); openSave(); }
+    return;
+  }
+  if(k===' '){ spaceDown=true; e.preventDefault(); return; }
+  if(k==='v'||k==='s') setTool('select');
+  else if(k==='w') setTool('wire');
+  else if(k==='t') setTool('text');
+  else if(k==='b') setTool('frame');
+  else if(k==='e') setTool('erase');
+  else if(k==='j'){ if(tool==='dot') setDotStyle(!prefs.dotOpen); else { setDotStyle(false); setTool('dot'); } }
+  else if(k==='o'){ setDotStyle(true); setTool('dot'); }
+  else if(k==='r') rotateSel();
+  else if(k==='x') mirrorSel();
+  else if(k==='y') flipSel();
+  else if(k==='f') fit();
+  else if(k==='delete'||k==='backspace'){ e.preventDefault(); deleteSel(); }
+  else if(k==='escape'){
+    if(tool==='wire'&&wireRun){ wireRun=null; render(); }
+    else if(tool!=='select') setTool('select');
+    else { sel.clear(); render(); }
+    insp.classList.remove('open');
+  }
+});
+window.addEventListener('keyup',e=>{ if(e.key===' ') spaceDown=false; });
+window.addEventListener('resize',()=>schedule());
+
+/* ---------- files & export ---------- */
+let dl=null;
+const dlReady = (window.claude && window.claude.use) ? window.claude.use('downloads').then(d=>{dl=d;}).catch(()=>{}) : Promise.resolve();
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(()=>t.hidden=true,2600); }
+async function saveFile(name,data){
+  await dlReady;
+  if(!dl){
+    /* standalone copy opened directly in a browser: ordinary download */
+    if(window.claude) { toast('この画面ではファイル保存が使えません'); return false; }
+    try{
+      const blob = data instanceof Blob ? data : new Blob([data],{type:'application/octet-stream'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+      document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1500);
+      toast('保存しました'); return true;
+    }catch(_){ toast('保存できませんでした'); return false; }
+  }
+  try{ await dl.save({filename:name,data}); toast('保存しました'); return true; }
+  catch(err){ if(err&&err.code==='declined') return false; toast('保存できませんでした（'+(err&&err.code||'不明')+'）'); return false; }
+}
+const APP_NAME = '実験レポート用 回路図エディタ';
+const safeName = n => (String(n||'').trim().replace(/[\\/:*?"<>|]+/g,'_') || '回路図');
+function saveProject(){ openSave(); }
+
+/* ---------- 保存（形式を選ぶ） ---------- */
+let svTouched = false;
+const svFmt = () => document.querySelector('[name=sv-fmt]:checked').value;
+function openSave(){
+  if(inline) closeInline(true);
+  syncDoc(); svTouched = false; $('#savedlg').hidden = false; updSave(); $('#sv-go').focus();
+}
+function closeSave(){ $('#savedlg').hidden = true; }
+function updSave(){
+  const fm = svFmt(), cur = book.sheets[book.active].name, n = book.sheets.length;
+  $('#sv-img').hidden = fm !== 'zip';
+  if(!svTouched) $('#sv-name').value = fm === 'one' ? safeName(cur) : '回路図';
+  const nonEmpty = book.sheets.filter(x=>!isEmptyDoc(x.doc)).length;
+  $('#sv-meta').textContent = fm === 'book' ? `${n} 個の回路を保存します：${book.sheets.map(x=>x.name).join('、')}`
+    : fm === 'one' ? `「${cur}」だけを保存します`
+    : `中身のある回路 ${nonEmpty} 個を画像にします（空の回路は入りません）`;
+}
+async function doSave(){
+  syncDoc();
+  const fm = svFmt(), nm = safeName($('#sv-name').value), btn = $('#sv-go');
+  btn.disabled = true;
+  try{
+    if(fm === 'book'){
+      const data = {app:APP_NAME, appVersion:APP_VERSION, format:'circuit-book', active:book.active,
+                    sheets:book.sheets.map(x=>({name:x.name, doc:x.doc}))};
+      if(await saveFile(nm+'.json', JSON.stringify(data,null,1))) closeSave();
+    } else if(fm === 'one'){
+      const data = {...doc, name:book.sheets[book.active].name, app:APP_NAME, appVersion:APP_VERSION};
+      if(await saveFile(nm+'.json', JSON.stringify(data,null,1))) closeSave();
+    } else {
+      $('#sv-meta').textContent = '画像を作っています…';
+      const ifmt = document.querySelector('[name=sv-ifmt]:checked').value;
+      const files = await renderAllImages(ifmt);
+      if(!files.length){ toast('画像にできる回路がありません（どの回路も空です）'); updSave(); return; }
+      $('#sv-meta').textContent = `${files.length} 枚の画像を ZIP にまとめています…`;
+      if(await saveFile(nm+'.zip', makeZip(files))) closeSave(); else updSave();
+    }
+  } finally { btn.disabled = false; }
+}
+$('#savedlg').addEventListener('change', e=>{ if(e.target.name==='sv-fmt') updSave(); });
+$('#sv-name').addEventListener('input', ()=>{ svTouched = true; });
+$('#sv-name').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); doSave(); } });
+$('#sv-go').addEventListener('click', doSave);
+$('#sv-close').addEventListener('click', closeSave);
+$('#savedlg').addEventListener('click', e=>{ if(e.target.id==='savedlg') closeSave(); });
+
+/* 全部の回路を画像にする（表示中の回路は最後に元へ戻す） */
+async function renderAllImages(fmt){
+  syncDoc();
+  const keep = doc, list = [];
+  try{
+    for(const x of book.sheets){ if(isEmptyDoc(x.doc)) continue; doc = x.doc; list.push({name:x.name, r:exportSVG('white')}); }
+  } finally { doc = keep; layoutLabels(); }
+  const used = new Set(), out = [], enc = new TextEncoder();
+  for(const {name, r} of list){
+    const base = safeName(name); let fn = base, k = 2; while(used.has(fn)) fn = base+'_'+(k++); used.add(fn);
+    if(fmt === 'svg') out.push({name:fn+'.svg', data:enc.encode(r.svg)});
+    else { const bl = await svgToPng(r.svg, r.w*4, r.h*4); out.push({name:fn+'.png', data:new Uint8Array(await bl.arrayBuffer())}); }
+  }
+  return out;
+}
+
+/* 圧縮しない ZIP（PNG はもともと圧縮済み）。ファイル名は UTF-8 */
+const CRC_T = (()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u){ let c=0xFFFFFFFF; for(let i=0;i<u.length;i++) c = CRC_T[(c^u[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function makeZip(files){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), tm = (d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1), dt = ((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const fl of files){
+    const nm = enc.encode(fl.name), data = fl.data, crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true);
+    lh.setUint16(10,tm,true); lh.setUint16(12,dt,true); lh.setUint32(14,crc,true); lh.setUint32(18,data.length,true);
+    lh.setUint32(22,data.length,true); lh.setUint16(26,nm.length,true); lh.setUint16(28,0,true);
+    parts.push(new Uint8Array(lh.buffer), nm, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true);
+    ch.setUint16(12,tm,true); ch.setUint16(14,dt,true); ch.setUint32(16,crc,true); ch.setUint32(20,data.length,true); ch.setUint32(24,data.length,true);
+    ch.setUint16(28,nm.length,true); ch.setUint32(42,off,true);
+    central.push(new Uint8Array(ch.buffer), nm);
+    off += 30 + nm.length + data.length;
+  }
+  const csize = central.reduce((a,b)=>a+b.length,0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true); e.setUint16(8,files.length,true); e.setUint16(10,files.length,true); e.setUint32(12,csize,true); e.setUint32(16,off,true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], {type:'application/zip'});
+}
+
+/* 開く：保存したファイルの回路を、新しいタブとして足す（今の回路は消えない） */
+const readText = fl => fl.text ? fl.text() : new Promise((ok,ng)=>{ const r=new FileReader(); r.onload=()=>ok(r.result); r.onerror=ng; r.readAsText(fl); });
+$('#file').addEventListener('change', e=>{ const fs=[...e.target.files]; e.target.value=''; openFiles(fs); });
+/* 図面にファイルをドラッグ＆ドロップしても開ける */
+$('#stage').addEventListener('dragover', e=>{ if([...(e.dataTransfer?.types||[])].includes('Files')){ e.preventDefault(); e.dataTransfer.dropEffect='copy'; } });
+$('#stage').addEventListener('drop', e=>{ const fs=[...(e.dataTransfer?.files||[])]; if(!fs.length) return; e.preventDefault(); openFiles(fs); });
+async function openFiles(fs){
+  if(!fs.length) return;
+  syncDoc();
+  const dropBlank = book.sheets.length === 1 && isEmptyDoc(doc);
+  let added = 0, first = -1;
+  for(const fl of fs){
+    try{
+      if(/\.(zip|png|svg|jpe?g|pdf)$/i.test(fl.name)){ toast(`「${fl.name}」は画像なので開けません。保存した .json を選んでください`); continue; }
+      let j; try{ j = JSON.parse((await readText(fl)).replace(/^\uFEFF/,'')); }catch(_){ toast(`「${fl.name}」は読み込めませんでした（このアプリで保存した .json を選んでください）`); continue; }
+      const list = Array.isArray(j.sheets) ? j.sheets.map(x=>({name:x.name, d:normalize(x.doc)}))
+                                           : [{name:j.name || fl.name.replace(/\.json$/i,''), d:normalize(j)}];
+      let ok = 0;
+      for(const x of list){ if(!x.d) continue; book.sheets.push({id:newSheetId(), name:uniqueSheetName(String(x.name||'回路')), doc:x.d}); if(first<0) first = book.sheets.length-1; added++; ok++; }
+      if(!ok) throw 0;
+    }catch(_){ toast(`「${fl.name}」はこのアプリで保存した図面ではありません`); }
+  }
+  if(!added) return;
+  if(dropBlank){ sheetState.delete(book.sheets[0].id); book.sheets.splice(0,1); first--; book.active = -1; }
+  switchSheet(first, true);
+  toast(`${added} 個の回路をタブに追加しました`);
+}
+
+/* ---------- タブの操作 ---------- */
+const sheetState = new Map();   // 回路ごとの「元に戻す」の記録と表示位置（保存はしない）
+function uniqueSheetName(base){
+  base = base.trim() || '回路'; const names = new Set(book.sheets.map(x=>x.name));
+  if(!names.has(base)) return base; let k = 2; while(names.has(`${base} (${k})`)) k++; return `${base} (${k})`;
+}
+function nextSheetName(){ const names = new Set(book.sheets.map(x=>x.name)); let k = 1; while(names.has('回路'+k)) k++; return '回路'+k; }
+function switchSheet(i, force){
+  if(!book.sheets[i] || (i === book.active && !force)) return;
+  if(inline) closeInline(true);
+  if(typeof popOpen !== 'undefined' && popOpen) closePop(true);
+  closeShMenu();
+  const cur = book.sheets[book.active];
+  if(cur){ cur.doc = doc; sheetState.set(cur.id, {u:undoStack, r:redoStack, v:{...view}}); }
+  book.active = i; const nx = book.sheets[i]; doc = nx.doc;
+  const st = sheetState.get(nx.id);
+  undoStack = st ? st.u : []; redoStack = st ? st.r : []; pending = null;
+  sel.clear(); wireRun = null; syncNid(); buildPalette(); setTool('select');
+  if(st){ view = {...st.v}; render(true); } else fit();
+  renderSheets(); save();
+}
+function addSheet(){ syncDoc(); book.sheets.push({id:newSheetId(), name:nextSheetName(), doc:emptyDoc(doc.settings)}); switchSheet(book.sheets.length-1); toast('新しい回路を追加しました'); }
+function dupSheet(i){
+  syncDoc(); const x = book.sheets[i];
+  book.sheets.splice(i+1, 0, {id:newSheetId(), name:uniqueSheetName(x.name+' のコピー'), doc:JSON.parse(JSON.stringify(x.doc))});
+  switchSheet(i+1); toast(`「${x.name}」を複製しました`);
+}
+function moveSheet(i, d){
+  const j = i + d; if(j < 0 || j >= book.sheets.length) return;
+  syncDoc(); const a = book.sheets; [a[i], a[j]] = [a[j], a[i]];
+  if(book.active === i) book.active = j; else if(book.active === j) book.active = i;
+  renderSheets(); save();
+}
+function deleteSheet(i){
+  if(book.sheets.length < 2) return;
+  syncDoc(); const [x] = book.sheets.splice(i, 1); sheetState.delete(x.id);
+  book.active = -1; switchSheet(Math.min(i, book.sheets.length-1), true);
+  toast(`「${x.name}」を削除しました`);
+}
+function renameSheet(i){
+  const b = $(`#sheets [data-sh="${i}"]`), x = book.sheets[i]; if(!b) return;
+  b.innerHTML = `<input id="sh-rename" value="${esc(x.name)}" aria-label="回路の名前" maxlength="60">`;
+  const inp = b.querySelector('input'); let fin = false;
+  const done = ok => { if(fin) return; fin = true; if(ok){ const v = inp.value.trim(); if(v && v !== x.name) x.name = uniqueSheetName(v); } renderSheets(); save(); };
+  inp.addEventListener('keydown', e=>{ e.stopPropagation(); if(e.isComposing||e.keyCode===229) return;
+    if(e.key==='Enter'){ e.preventDefault(); done(true); } else if(e.key==='Escape'){ e.preventDefault(); done(false); } });
+  inp.addEventListener('blur', ()=>done(true));
+  inp.addEventListener('click', e=>e.stopPropagation());
+  inp.focus(); inp.select();
+}
+function renderSheets(){
+  $('#sheets').innerHTML = book.sheets.map((x,i)=>{ const on = i === book.active;
+    return `<button class="sh${on?' on':''}" role="tab" aria-selected="${on}" data-sh="${i}" title="${esc(x.name)}（ダブルクリックで名前を変える）"><span>${esc(x.name)}</span>${on?`<b class="more" data-shmenu="${i}" title="この回路の操作" aria-label="この回路の操作">⋯</b>`:''}</button>`;
+  }).join('') + `<button class="sh-add" id="sh-add" title="新しい回路を追加">＋ 回路を追加</button>`;
+  const a = $('#sheets .sh.on'); if(a) a.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+let shArm = 0;
+function openShMenu(i, anchor){
+  const m = $('#shmenu'), n = book.sheets.length;
+  m.innerHTML = `<button data-sm="rename" role="menuitem">名前を変える</button><button data-sm="dup" role="menuitem">複製する</button>`
+    + (i > 0 ? `<button data-sm="left" role="menuitem">左へ移動</button>` : '') + (i < n-1 ? `<button data-sm="right" role="menuitem">右へ移動</button>` : '')
+    + `<button data-sm="del" class="warn" role="menuitem">この回路を削除</button>`;
+  m.dataset.i = i; m.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = Math.max(8, r.top - m.offsetHeight - 6) + 'px';
+}
+function closeShMenu(){ const m = $('#shmenu'); if(m) m.hidden = true; clearTimeout(shArm); shArm = 0; }
+$('#shmenu').addEventListener('click', e=>{
+  const b = e.target.closest('[data-sm]'); if(!b) return;
+  const i = +$('#shmenu').dataset.i, a = b.dataset.sm;
+  if(a === 'del'){
+    if(book.sheets.length < 2){ closeShMenu(); toast('最後の 1 つは削除できません（中身を消すときは「全削除」）'); return; }
+    if(!shArm){ b.classList.add('armed'); b.textContent = 'もう一度押すと削除（元に戻せません）';
+      shArm = setTimeout(()=>{ shArm = 0; b.classList.remove('armed'); b.textContent = 'この回路を削除'; }, 3500); return; }
+    closeShMenu(); deleteSheet(i); return;
+  }
+  closeShMenu();
+  if(a === 'rename') renameSheet(i); else if(a === 'dup') dupSheet(i); else moveSheet(i, a === 'left' ? -1 : 1);
+});
+$('#sheets').addEventListener('click', e=>{
+  if(e.target.closest('#sh-rename')) return;
+  const m = e.target.closest('[data-shmenu]'); if(m){ e.stopPropagation(); openShMenu(+m.dataset.shmenu, m.closest('.sh')); return; }
+  if(e.target.closest('#sh-add')){ addSheet(); return; }
+  const b = e.target.closest('[data-sh]'); if(b) switchSheet(+b.dataset.sh);
+});
+$('#sheets').addEventListener('dblclick', e=>{ const b = e.target.closest('[data-sh]'); if(b && !e.target.closest('#sh-rename')) renameSheet(+b.dataset.sh); });
+document.addEventListener('pointerdown', e=>{ if(!$('#shmenu').hidden && !e.target.closest('#shmenu') && !e.target.closest('[data-shmenu]')) closeShMenu(); }, true);
+
+function exportSVG(bg){
+  const b=docBounds()||{x1:0,y1:0,x2:100,y2:60}, m=8;
+  const x=Math.floor(b.x1-m), y=Math.floor(b.y1-m), w=Math.ceil(b.x2-b.x1+m*2), h=Math.ceil(b.y2-b.y1+m*2);
+  const svgStr=`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w*2}" height="${h*2}" viewBox="${x} ${y} ${w} ${h}">`+
+    (bg==='white'?`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>`:'')+
+    `<g fill="none" stroke="#000000" color="#000000" stroke-width="${doc.settings.stroke}" stroke-linecap="round" stroke-linejoin="round">${sceneMarkup(symCtx('#ffffff'),false)}</g></svg>`;
+  return {svg:svgStr,w,h};
+}
+async function svgToPng(svgStr,W,H){
+  const img=new Image(); img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgStr);
+  await img.decode();
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  cv.getContext('2d').drawImage(img,0,0,W,H);
+  return new Promise(r=>cv.toBlob(r,'image/png'));
+}
+let ex={svg:'',png:null,url:''};
+const exOpt = () => ({fmt:document.querySelector('[name=ex-fmt]:checked').value, bg:document.querySelector('[name=ex-bg]:checked').value, scale:+$('#ex-scale').value});
+async function refreshExport(){
+  const o=exOpt(), r=exportSVG(o.bg);
+  ex.svg=r.svg;
+  const W=r.w*o.scale, H=r.h*o.scale;
+  ex.png=await svgToPng(r.svg,W,H);
+  if(ex.url) URL.revokeObjectURL(ex.url);
+  ex.url=URL.createObjectURL(ex.png);
+  $('#ex-img').src=ex.url;
+  $('#ex-scale-f').hidden=o.fmt!=='png';
+  $('#ex-meta').textContent = o.fmt==='png' ? `${W} × ${H} px ・ ${Math.round(ex.png.size/1024)} KB` : `ベクター形式（拡大しても劣化しません）・ ${Math.round(new Blob([ex.svg]).size/1024)} KB`;
+  $('#ex-save').textContent = o.fmt==='png' ? 'PNG を保存' : 'SVG を保存';
+}
+function openExport(){
+  if(!doc.comps.length && !doc.wires.length && !doc.texts.length && !doc.rects.length){ toast('図面が空です'); return; }
+  $('#ex-name').value=safeName(book.sheets[book.active].name);
+  $('#modal').hidden=false; refreshExport().catch(()=>toast('プレビューを作れませんでした'));
+  dlReady.then(()=>{ $('#ex-save').hidden=!dl && !!window.claude; });
+  $('#ex-close').focus();
+}
+function closeExport(){ $('#modal').hidden=true; }
+$('#modal').addEventListener('change',e=>{ if(e.target.name==='ex-fmt'||e.target.name==='ex-bg'||e.target.id==='ex-scale') refreshExport(); });
+$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal') closeExport(); });
+$('#ex-close').addEventListener('click',closeExport);
+$('#ex-save').addEventListener('click',()=>{
+  const o=exOpt(), n=($('#ex-name').value||'回路図').trim();
+  if(o.fmt==='png') saveFile(n+'.png', ex.png); else saveFile(n+'.svg', ex.svg);
+});
+$('#ex-copy').addEventListener('click',()=>{
+  try{
+    navigator.clipboard.write([new ClipboardItem({'image/png':ex.png})]).then(()=>toast('画像をコピーしました。Word などに貼り付けられます'),()=>toast('コピーできませんでした。プレビューを右クリックしてコピーしてください'));
+  }catch(_){ toast('コピーできませんでした。プレビューを右クリックしてコピーしてください'); }
+});
+$('#ex-copysvg').addEventListener('click',()=>{
+  navigator.clipboard.writeText(ex.svg).then(()=>toast('SVG コードをコピーしました'),()=>toast('コピーできませんでした'));
+});
+
+/* ---------- dot style ---------- */
+function setDotStyle(open){
+  prefs.dotOpen=open; try{localStorage.setItem(STORE+'-prefs',JSON.stringify(prefs));}catch(e){}
+  const b=$('#t-dot'); b.querySelector('circle').setAttribute('fill',open?'var(--panel)':'currentColor');
+  b.querySelector('circle').setAttribute('stroke',open?'currentColor':'none');
+  b.querySelector('.dl').textContent=open?'白丸':'黒丸';
+  b.title=open?'白丸（端子） (O)':'黒丸（接続点） (J)';
+  if(tool==='dot') render(true);
+}
+
+/* ---------- scrollbars ---------- */
+/* the scrollable area is the drawing plus a margin, and always includes what is on screen now */
+let sbDrag=null;
+function sbExtent(){
+  const r=stage.getBoundingClientRect(), z=view.z, vx=-view.x/z, vy=-view.y/z, vw=r.width/z, vh=r.height/z;
+  if(sbDrag) return {...sbDrag.ext, vx, vy, vw, vh};
+  const b=docBounds()||{x1:-200,y1:-150,x2:200,y2:150}, m=300;
+  return {x1:Math.min(b.x1-m,vx), x2:Math.max(b.x2+m,vx+vw), y1:Math.min(b.y1-m,vy), y2:Math.max(b.y2+m,vy+vh), vx, vy, vw, vh};
+}
+function updateScrollbars(){
+  const e=sbExtent();
+  for(const [id,a] of [['sb-h','x'],['sb-v','y']]){
+    const tr=$('#'+id+' .sb-track'), th=$('#'+id+' .sb-thumb'), len=a==='x'?tr.clientWidth:tr.clientHeight; if(!len) continue;
+    const lo=e[a+'1'], span=e[a+'2']-lo, v=a==='x'?e.vx:e.vy, vl=a==='x'?e.vw:e.vh;
+    const size=Math.max(24,Math.min(len,len*vl/span)), pos=(len-size)*Math.max(0,Math.min(1,(v-lo)/Math.max(1e-6,span-vl)));
+    if(a==='x'){ th.style.left=pos+'px'; th.style.width=size+'px'; } else { th.style.top=pos+'px'; th.style.height=size+'px'; }
+  }
+}
+function scrollByPx(dx,dy){ view.x-=dx; view.y-=dy; render(); }
+for(const id of ['sb-h','sb-v']){
+  const bar=$('#'+id), a=id==='sb-h'?'x':'y';
+  bar.addEventListener('pointerdown',e=>{
+    e.preventDefault(); e.stopPropagation();
+    const r=stage.getBoundingClientRect(), page=(a==='x'?r.width:r.height)*.8;
+    const b=e.target.closest('[data-sb]');
+    if(b){ const st={up:[0,-60],down:[0,60],left:[-60,0],right:[60,0]}[b.dataset.sb];
+      scrollByPx(st[0],st[1]); let t=setTimeout(function rep(){ scrollByPx(st[0],st[1]); t=setTimeout(rep,60); },350);
+      const stop=()=>{ clearTimeout(t); removeEventListener('pointerup',stop); }; addEventListener('pointerup',stop); return; }
+    const th=bar.querySelector('.sb-thumb'), tr=bar.querySelector('.sb-track');
+    if(e.target===th){
+      const ext=sbExtent(); sbDrag={ext, a, start:a==='x'?e.clientX:e.clientY, v0:a==='x'?ext.vx:ext.vy};
+      th.classList.add('drag'); th.setPointerCapture(e.pointerId);
+      const move=ev=>{ const e2=sbExtent(), len=a==='x'?tr.clientWidth:tr.clientHeight, size=a==='x'?th.offsetWidth:th.offsetHeight;
+        const span=e2[a+'2']-e2[a+'1'], vl=a==='x'?e2.vw:e2.vh, d=((a==='x'?ev.clientX:ev.clientY)-sbDrag.start)/Math.max(1,len-size)*(span-vl);
+        const v=Math.max(e2[a+'1'],Math.min(e2[a+'2']-vl,sbDrag.v0+d));
+        if(a==='x') view.x=-v*view.z; else view.y=-v*view.z; schedule(); };
+      const up=()=>{ sbDrag=null; th.classList.remove('drag'); th.removeEventListener('pointermove',move); th.removeEventListener('pointerup',up); th.removeEventListener('pointercancel',up); render(); };
+      th.addEventListener('pointermove',move); th.addEventListener('pointerup',up); th.addEventListener('pointercancel',up); return;
+    }
+    if(e.target===tr){ const tb=th.getBoundingClientRect(), before=a==='x'?e.clientX<tb.left:e.clientY<tb.top;
+      if(a==='x') scrollByPx(before?-page:page,0); else scrollByPx(0,before?-page:page); }
+  });
+}
+
+/* ---------- help ---------- */
+function openHelp(){ $('#help').hidden=false; $('#help-close').focus(); try{localStorage.setItem(STORE+'-helped','1');}catch(e){} }
+function closeHelp(){ $('#help').hidden=true; }
+$('#help-close').addEventListener('click',closeHelp);
+$('#help').addEventListener('click',e=>{ if(e.target.id==='help') closeHelp(); });
+
+/* ---------- boot ---------- */
+buildPalette();
+renderSheets();
+setDotStyle(prefs.dotOpen===true);
+requestAnimationFrame(()=>{ fit(); render(true); let seen=null; try{ seen=localStorage.getItem(STORE+'-helped'); }catch(e){} if(!seen) openHelp(); });
+</script>
+</body>
+</html>
